@@ -1,0 +1,26 @@
+{
+  "name": "lifetag-nfc-scanner",
+  "version": "1.0.0",
+  "description": "NFC Tag Scanner for LifeTag Patient Check-In Kiosk",
+  "main": "nfc-scanner.js",
+  "scripts": {
+    "scan": "node nfc-scanner.js",
+    "start": "node nfc-scanner.js",
+    "server": "node nfc-websocket-simple.js"
+  },
+  "keywords": [
+    "nfc",
+    "lifetag",
+    "healthcare",
+    "kiosk"
+  ],
+  "author": "LifeTag",
+  "license": "MIT",
+  "dependencies": {
+    "axios": "^1.6.0",
+    "chalk": "^4.1.2",
+    "dotenv": "^16.3.1",
+    "nfc-pcsc": "^0.8.1",
+    "ws": "^8.18.3"
+  }
+}

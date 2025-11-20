@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NFC Scanner Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .card {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #4F46E5;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 0;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .status {
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .success { background: #d1fae5; color: #065f46; }
+        .error { background: #fee2e2; color: #991b1b; }
+        .info { background: #dbeafe; color: #1e40af; }
+        input {
+            width: 100%;
+            padding: 10px;
+            font-size: 16px;
+            border: 2px solid #ddd;
+            border-radius: 5px;
+            margin: 10px 0;
+        }
+        .log {
+            background: #1f2937;
+            color: #10b981;
+            padding: 15px;
+            border-radius: 5px;
+            font-family: monospace;
+            font-size: 12px;
+            max-height: 300px;
+            overflow-y: auto;
+            margin-top: 20px;
+        }
+        .log div {
+            margin: 5px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>🏥 NFC Scanner Test Page</h1>
+        <p>This page tests the NFC scanner integration independently.</p>
+        
+        <div id="status" class="status info">
+            <strong>Status:</strong> Checking scanner...
+        </div>
+        
+        <button id="scanBtn" onclick="startScan()" disabled>
+            Scan Physical Tag
+        </button>
+        
+        <div>
+            <label><strong>Tag UID:</strong></label>
+            <input type="text" id="tagUid" readonly placeholder="Scan a tag to auto-fill">
+        </div>
+        
+        <div class="log" id="log">
+            <div><strong>Console Log:</strong></div>
+        </div>
+    </div>
+
+    <script>
+        let isScanning = false;
+        let lastTimestamp = null;
+        const statusDiv = document.getElementById('status');
+        const scanBtn = document.getElementById('scanBtn');
+        const tagUidInput = document.getElementById('tagUid');
+        const logDiv = document.getElementById('log');
+
+        function log(message, type = 'info') {
+            const now = new Date().toLocaleTimeString();
+            const color = type === 'error' ? '#ef4444' : type === 'success' ? '#10b981' : '#60a5fa';
+            logDiv.innerHTML += `<div style="color: ${color}">[${now}] ${message}</div>`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+            console.log(message);
+        }
+
+        async function checkScanner() {
+            try {
+                const response = await fetch('/api/nfc/scanner-status');
+                const data = await response.json();
+                
+                log(`Scanner status: ${JSON.stringify(data)}`);
+                
+                if (data.running) {
+                    statusDiv.className = 'status success';
+                    statusDiv.innerHTML = '<strong>✓ Scanner Active</strong> - Ready to scan!';
+                    scanBtn.disabled = false;
+                    
+                    // Check for new scans
+                    if (isScanning && data.last_scan) {
+                        const scanTime = data.last_scan.timestamp;
+                        log(`Checking scan: ${data.last_scan.uid} at ${scanTime}`);
+                        
+                        if (scanTime !== lastTimestamp) {
+                            log(`NEW SCAN DETECTED!`, 'success');
+                            handleScan(data.last_scan);
+                        }
+                    }
+                } else {
+                    statusDiv.className = 'status error';
+                    statusDiv.innerHTML = '<strong>✗ Scanner Offline</strong> - Start with: npm start';
+                    scanBtn.disabled = true;
+                }
+            } catch (error) {
+                log(`Error checking scanner: ${error.message}`, 'error');
+                statusDiv.className = 'status error';
+                statusDiv.innerHTML = '<strong>✗ Connection Error</strong> - Cannot reach API';
+                scanBtn.disabled = true;
+            }
+        }
+
+        function startScan() {
+            log('Starting scan mode...', 'info');
+            isScanning = true;
+            lastTimestamp = null;
+            scanBtn.disabled = true;
+            scanBtn.textContent = '⏳ Waiting for tag... Tap your NFC tag now';
+            statusDiv.className = 'status info';
+            statusDiv.innerHTML = '<strong>📱 Scanning Mode Active</strong> - Tap your NFC tag on the reader';
+            
+            setTimeout(() => {
+                if (isScanning) {
+                    log('Scan timeout!', 'error');
+                    isScanning = false;
+                    scanBtn.disabled = false;
+                    scanBtn.textContent = 'Scan Physical Tag';
+                    statusDiv.className = 'status error';
+                    statusDiv.innerHTML = '<strong>Timeout</strong> - No tag detected. Try again.';
+                }
+            }, 30000);
+        }
+
+        function handleScan(scanData) {
+            log(`Tag scanned successfully: ${scanData.uid}`, 'success');
+            lastTimestamp = scanData.timestamp;
+            isScanning = false;
+            
+            tagUidInput.value = scanData.uid;
+            tagUidInput.style.background = '#d1fae5';
+            tagUidInput.style.borderColor = '#10b981';
+            
+            scanBtn.disabled = false;
+            scanBtn.textContent = 'Scan Another Tag';
+            
+            statusDiv.className = 'status success';
+            statusDiv.innerHTML = `<strong>✓ Success!</strong> Tag UID: ${scanData.uid}<br>
+                                   Hardware UID: ${scanData.hardware_uid}<br>
+                                   Card Type: ${scanData.card_type}`;
+        }
+
+        // Start polling
+        log('Page loaded. Starting status check...');
+        checkScanner();
+        setInterval(checkScanner, 2000);
+    </script>
+</body>
+</html>
