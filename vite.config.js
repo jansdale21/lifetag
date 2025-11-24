@@ -10,7 +10,8 @@ export default defineConfig({
                 'resources/js/auth-validation.js',
                 'resources/js/theme-toggle.js',
                 'resources/js/mobile-menu.js',
-                'resources/js/mobile-search.js'
+                'resources/js/mobile-search.js',
+                'resources/js/dropdown.js'
             ],
             refresh: true,
         }),

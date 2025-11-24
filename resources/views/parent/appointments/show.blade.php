@@ -29,20 +29,18 @@
                 </p>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div>
-                    <h3 class="text-sm font-medium text-gray-500 dark:text-gray-400 mb-2">Date</h3>
-                    <p class="text-base text-gray-900 dark:text-white">
-                        {{ \Carbon\Carbon::parse($appointment->appointment_date)->format('l, F d, Y') }}
-                    </p>
-                </div>
-
-                <div>
-                    <h3 class="text-sm font-medium text-gray-500 dark:text-gray-400 mb-2">Time</h3>
-                    <p class="text-base text-gray-900 dark:text-white">
-                        {{ \Carbon\Carbon::parse($appointment->appointment_time)->format('g:i A') }}
-                    </p>
-                </div>
+            <div>
+                <h3 class="text-sm font-medium text-gray-500 dark:text-gray-400 mb-2">Appointment Date & Time</h3>
+                <p class="text-lg font-semibold text-gray-900 dark:text-white">
+                    {{ $appointment->appointment_date->format('l, F d, Y') }}
+                    @if($appointment->appointmentSlot)
+                        at {{ \Carbon\Carbon::parse($appointment->appointmentSlot->start_time)->format('g:i A') }}
+                        - {{ \Carbon\Carbon::parse($appointment->appointmentSlot->end_time)->format('g:i A') }}
+                    @endif
+                </p>
+                <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">
+                    {{ $appointment->appointment_date->diffForHumans() }}
+                </p>
             </div>
 
             <div>

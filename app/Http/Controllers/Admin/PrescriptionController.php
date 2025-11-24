@@ -116,4 +116,46 @@ class PrescriptionController extends Controller
     {
         return response()->json($template);
     }
+
+    public function print(Prescription $prescription): View
+    {
+        $prescription->load(['patient', 'prescriber', 'visit']);
+
+        return view('admin.prescriptions.print', compact('prescription'));
+    }
+
+    public function email(Prescription $prescription)
+    {
+        $prescription->load(['patient', 'prescriber', 'visit']);
+
+        // Get parent emails
+        $parentEmails = $prescription->patient->parents()
+            ->where('verification_status', 'verified')
+            ->pluck('email')
+            ->filter()
+            ->toArray();
+
+        if (empty($parentEmails)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No verified parent email addresses found for this patient.',
+            ], 400);
+        }
+
+        try {
+            foreach ($parentEmails as $email) {
+                \Mail::to($email)->send(new \App\Mail\PrescriptionEmail($prescription));
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Prescription sent successfully to '.count($parentEmails).' parent(s).',
+            ]);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to send email: '.$e->getMessage(),
+            ], 500);
+        }
+    }
 }

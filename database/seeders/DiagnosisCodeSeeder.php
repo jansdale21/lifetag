@@ -17,7 +17,7 @@ class DiagnosisCodeSeeder extends Seeder
             ['icd10_code' => 'J06.9', 'description' => 'Acute upper respiratory infection, unspecified', 'short_description' => 'Upper Respiratory Infection (URI)', 'category' => 'Respiratory', 'is_common' => true],
             ['icd10_code' => 'J00', 'description' => 'Acute nasopharyngitis (common cold)', 'short_description' => 'Common Cold', 'category' => 'Respiratory', 'is_common' => true],
             ['icd10_code' => 'J20.9', 'description' => 'Acute bronchitis, unspecified', 'short_description' => 'Acute Bronchitis', 'category' => 'Respiratory', 'is_common' => true],
-            ['icd10_code' => 'J02.9', 'description' => 'Acute pharyngitis, unspecified', 'short_description' => 'Pharyngitis', 'category' => 'Respiratory', 'is_common' => true],
+            ['icd10_code' => 'J02.9', 'description' => 'Acute pharyngitis, unspecified', 'short_description' => 'Sore Throat/Pharyngitis', 'category' => 'Respiratory', 'is_common' => true],
             ['icd10_code' => 'J03.90', 'description' => 'Acute tonsillitis, unspecified', 'short_description' => 'Tonsillitis', 'category' => 'Respiratory', 'is_common' => true],
             ['icd10_code' => 'J18.9', 'description' => 'Pneumonia, unspecified organism', 'short_description' => 'Pneumonia', 'category' => 'Respiratory', 'is_common' => true],
             ['icd10_code' => 'J05.0', 'description' => 'Acute obstructive laryngitis (croup)', 'short_description' => 'Croup', 'category' => 'Respiratory', 'is_common' => true],

@@ -61,8 +61,8 @@ class AppointmentController extends Controller
 
         $validated = $request->validate([
             'patient_id' => 'required|exists:patients,id',
-            'appointment_date' => 'required|date|after:today',
-            'appointment_time' => 'required|date_format:H:i',
+            'appointment_date' => 'required|date|after_or_equal:today',
+            'appointment_slot_id' => 'required|exists:appointment_slots,id',
             'reason' => 'required|string|max:500',
         ]);
 
@@ -72,31 +72,47 @@ class AppointmentController extends Controller
             ->where('verification_status', 'verified')
             ->firstOrFail();
 
-        // Check if the date/time is unavailable
-        $unavailableDate = UnavailableDate::where('unavailable_date', $validated['appointment_date'])->first();
+        // Check if the date is unavailable
+        $unavailableDate = UnavailableDate::where('unavailable_date', $validated['appointment_date'])
+            ->where('type', 'full_day')
+            ->first();
 
         if ($unavailableDate) {
-            if ($unavailableDate->type === 'full_day') {
+            return back()->withInput()->withErrors([
+                'appointment_date' => 'This date is unavailable. Reason: '.$unavailableDate->reason,
+            ]);
+        }
+
+        // Check slot capacity
+        $slot = \App\Models\AppointmentSlot::findOrFail($validated['appointment_slot_id']);
+
+        if (! $slot->is_active) {
+            return back()->withInput()->withErrors([
+                'appointment_slot_id' => 'This time slot is currently disabled.',
+            ]);
+        }
+
+        // If appointment is for today, check if slot time has passed
+        if (\Carbon\Carbon::parse($validated['appointment_date'])->isToday()) {
+            $slotEndTime = \Carbon\Carbon::parse($slot->end_time);
+            if (now()->isAfter($slotEndTime)) {
                 return back()->withInput()->withErrors([
-                    'appointment_date' => 'This date is unavailable. Reason: '.$unavailableDate->reason,
+                    'appointment_slot_id' => 'This time slot has already passed for today. Please select a different time or date.',
                 ]);
             }
+        }
 
-            if ($unavailableDate->type === 'time_slot') {
-                $appointmentTime = $validated['appointment_time'];
-                if ($appointmentTime >= $unavailableDate->start_time && $appointmentTime <= $unavailableDate->end_time) {
-                    return back()->withInput()->withErrors([
-                        'appointment_time' => 'This time slot is unavailable ('.$unavailableDate->start_time.' - '.$unavailableDate->end_time.'). Reason: '.$unavailableDate->reason,
-                    ]);
-                }
-            }
+        if (! $slot->hasAvailability($validated['appointment_date'])) {
+            return back()->withInput()->withErrors([
+                'appointment_slot_id' => 'This time slot is fully booked. Please select a different time.',
+            ]);
         }
 
         // Create appointment with pending status
         $appointment = Appointment::create([
             'patient_id' => $validated['patient_id'],
             'appointment_date' => $validated['appointment_date'],
-            'appointment_time' => $validated['appointment_time'],
+            'appointment_slot_id' => $validated['appointment_slot_id'],
             'reason' => $validated['reason'],
             'status' => 'pending',
             'requested_by' => $user->id,

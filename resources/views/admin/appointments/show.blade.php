@@ -33,6 +33,7 @@
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Update Status</h2>
         <form method="POST" action="{{ route('admin.appointments.update-status', $appointment) }}" class="mt-4">
             @csrf
+            @method('PATCH')
             <div class="flex items-end gap-4">
                 <div class="flex-1">
                     <x-form.input
@@ -42,7 +43,9 @@
                         required
                     >
                         <option value="pending" {{ $appointment->status === 'pending' ? 'selected' : '' }}>Pending</option>
-                        <option value="approved" {{ $appointment->status === 'approved' ? 'selected' : '' }}>Approved</option>
+                        <option value="confirmed" {{ $appointment->status === 'confirmed' ? 'selected' : '' }}>Confirmed</option>
+                        <option value="checked_in" {{ $appointment->status === 'checked_in' ? 'selected' : '' }}>Checked In</option>
+                        <option value="in_consultation" {{ $appointment->status === 'in_consultation' ? 'selected' : '' }}>In Consultation</option>
                         <option value="completed" {{ $appointment->status === 'completed' ? 'selected' : '' }}>Completed</option>
                         <option value="cancelled" {{ $appointment->status === 'cancelled' ? 'selected' : '' }}>Cancelled</option>
                     </x-form.input>
@@ -72,7 +75,12 @@
                 <div>
                     <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Appointment Date & Time</dt>
                     <dd class="mt-1 text-sm text-gray-900 dark:text-white">
-                        {{ $appointment->appointment_date->format('F d, Y @ h:i A') }}
+                        {{ $appointment->appointment_date->format('l, F d, Y') }}
+                        @if($appointment->appointmentSlot)
+                            at {{ \Carbon\Carbon::parse($appointment->appointmentSlot->start_time)->format('g:i A') }}
+                            - {{ \Carbon\Carbon::parse($appointment->appointmentSlot->end_time)->format('g:i A') }}
+                        @endif
+                        <br>
                         <span class="text-gray-500">({{ $appointment->appointment_date->diffForHumans() }})</span>
                     </dd>
                 </div>
@@ -167,10 +175,85 @@
 </div>
 
 
+<!-- Generic Confirm Modal -->
+<div id="confirm-modal" class="fixed inset-0 bg-gray-900/50 dark:bg-gray-900/80 hidden z-50 flex items-center justify-center">
+    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-md w-full mx-4">
+        <div class="p-6">
+            <div class="flex items-center justify-between mb-4">
+                <h3 id="confirm-modal-title" class="text-lg font-semibold text-gray-900 dark:text-white">Confirm Action</h3>
+                <button type="button" onclick="closeConfirmModal()" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+            
+            <p id="confirm-modal-message" class="text-gray-700 dark:text-gray-300 mb-6">
+                Are you sure you want to proceed?
+            </p>
+            
+            <div class="flex gap-3">
+                <button 
+                    type="button" 
+                    onclick="closeConfirmModal()"
+                    class="flex-1 px-4 py-2 bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-900 dark:text-white rounded-lg transition"
+                >
+                    Cancel
+                </button>
+                <button 
+                    type="button"
+                    id="confirm-modal-submit"
+                    onclick="submitConfirmForm()"
+                    class="flex-1 px-4 py-2 rounded-lg transition text-white"
+                >
+                    Confirm
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
 @endsection
 
 @push('scripts')
 <script>
+let currentFormId = null;
+
+function showConfirmModal(formId, title, message, color = 'blue') {
+    currentFormId = formId;
+    const modal = document.getElementById('confirm-modal');
+    const modalTitle = document.getElementById('confirm-modal-title');
+    const modalMessage = document.getElementById('confirm-modal-message');
+    const submitBtn = document.getElementById('confirm-modal-submit');
+    
+    modalTitle.textContent = title;
+    modalMessage.textContent = message;
+    
+    // Set button color based on action type
+    submitBtn.className = `flex-1 px-4 py-2 rounded-lg transition text-white bg-${color}-600 hover:bg-${color}-700`;
+    
+    modal.classList.remove('hidden');
+}
+
+function closeConfirmModal() {
+    document.getElementById('confirm-modal').classList.add('hidden');
+    currentFormId = null;
+}
+
+function submitConfirmForm() {
+    if (currentFormId) {
+        document.getElementById(currentFormId).submit();
+    }
+    closeConfirmModal();
+}
+
+// Close modal on escape key
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+        closeConfirmModal();
+    }
+});
+
 document.addEventListener('DOMContentLoaded', function() {
     const statusSelect = document.querySelector('select[name="status"]');
     const cancellationContainer = document.getElementById('cancellation_reason_container');

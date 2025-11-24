@@ -26,7 +26,12 @@ class UnavailableDateController extends Controller
      */
     public function create()
     {
-        return view('admin.unavailable-dates.create');
+        $slots = \App\Models\AppointmentSlot::where('is_active', true)
+            ->orderBy('day_of_week')
+            ->orderBy('start_time')
+            ->get();
+
+        return view('admin.unavailable-dates.create', compact('slots'));
     }
 
     /**
@@ -37,18 +42,43 @@ class UnavailableDateController extends Controller
         $validated = $request->validate([
             'unavailable_date' => 'required|date|after_or_equal:today',
             'type' => 'required|in:full_day,time_slot',
-            'start_time' => 'nullable|required_if:type,time_slot|date_format:H:i',
-            'end_time' => 'nullable|required_if:type,time_slot|date_format:H:i|after:start_time',
+            'appointment_slot_ids' => 'nullable|required_if:type,time_slot|array|min:1',
+            'appointment_slot_ids.*' => 'exists:appointment_slots,id',
             'reason' => 'nullable|string|max:255',
         ]);
 
-        UnavailableDate::create([
-            ...$validated,
-            'created_by' => Auth::id(),
-        ]);
+        // If full_day, create single record
+        if ($validated['type'] === 'full_day') {
+            UnavailableDate::create([
+                'unavailable_date' => $validated['unavailable_date'],
+                'type' => $validated['type'],
+                'reason' => $validated['reason'] ?? null,
+                'created_by' => Auth::id(),
+            ]);
+            $message = 'Full day unavailability added successfully.';
+        } else {
+            // If time_slot type, create multiple records (one per selected slot)
+            $count = 0;
+            foreach ($validated['appointment_slot_ids'] as $slotId) {
+                $slot = \App\Models\AppointmentSlot::find($slotId);
+                if ($slot) {
+                    UnavailableDate::create([
+                        'unavailable_date' => $validated['unavailable_date'],
+                        'type' => $validated['type'],
+                        'appointment_slot_id' => $slotId,
+                        'start_time' => $slot->start_time,
+                        'end_time' => $slot->end_time,
+                        'reason' => $validated['reason'] ?? null,
+                        'created_by' => Auth::id(),
+                    ]);
+                    $count++;
+                }
+            }
+            $message = $count.' time slot(s) blocked successfully.';
+        }
 
         return redirect()->route('admin.unavailable-dates.index')
-            ->with('success', 'Unavailable date/time added successfully.');
+            ->with('success', $message);
     }
 
     /**
@@ -66,7 +96,12 @@ class UnavailableDateController extends Controller
      */
     public function edit(UnavailableDate $unavailableDate)
     {
-        return view('admin.unavailable-dates.edit', compact('unavailableDate'));
+        $slots = \App\Models\AppointmentSlot::where('is_active', true)
+            ->orderBy('day_of_week')
+            ->orderBy('start_time')
+            ->get();
+
+        return view('admin.unavailable-dates.edit', compact('unavailableDate', 'slots'));
     }
 
     /**
@@ -77,10 +112,16 @@ class UnavailableDateController extends Controller
         $validated = $request->validate([
             'unavailable_date' => 'required|date',
             'type' => 'required|in:full_day,time_slot',
-            'start_time' => 'nullable|required_if:type,time_slot|date_format:H:i',
-            'end_time' => 'nullable|required_if:type,time_slot|date_format:H:i|after:start_time',
+            'appointment_slot_id' => 'nullable|required_if:type,time_slot|exists:appointment_slots,id',
             'reason' => 'nullable|string|max:255',
         ]);
+
+        // If time_slot type, get start and end times from the slot
+        if ($validated['type'] === 'time_slot' && isset($validated['appointment_slot_id'])) {
+            $slot = \App\Models\AppointmentSlot::find($validated['appointment_slot_id']);
+            $validated['start_time'] = $slot->start_time;
+            $validated['end_time'] = $slot->end_time;
+        }
 
         $unavailableDate->update($validated);
 

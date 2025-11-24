@@ -15,6 +15,8 @@ class Prescription extends Model
         'patient_id',
         'visit_id',
         'prescribed_by',
+        'prescription_type',
+        'is_custom',
         'medication_name',
         'generic_name',
         'form',
@@ -40,6 +42,7 @@ class Prescription extends Model
         'start_date' => 'date',
         'end_date' => 'date',
         'is_active' => 'boolean',
+        'is_custom' => 'boolean',
         'quantity' => 'integer',
         'duration_days' => 'integer',
         'refills' => 'integer',
@@ -63,5 +66,31 @@ class Prescription extends Model
     public function inventoryItem(): BelongsTo
     {
         return $this->belongsTo(InventoryItem::class);
+    }
+
+    /**
+     * Scopes
+     */
+    public function scopeInventoryBased($query)
+    {
+        return $query->where('prescription_type', 'inventory');
+    }
+
+    public function scopeCustom($query)
+    {
+        return $query->where('prescription_type', 'custom');
+    }
+
+    /**
+     * Accessors
+     */
+    public function getIsInventoryBasedAttribute(): bool
+    {
+        return $this->prescription_type === 'inventory';
+    }
+
+    public function getSourceTypeAttribute(): string
+    {
+        return $this->is_custom ? 'Custom Prescription' : 'Inventory Item';
     }
 }

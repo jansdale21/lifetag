@@ -9,18 +9,15 @@
         <p class="text-xl text-gray-600 dark:text-gray-400 mb-8">Place your NFC tag on the scanner</p>
         
         <!-- Scanner Status Indicator -->
-        <div class="inline-flex items-center gap-2 px-4 py-2 bg-green-100 dark:bg-green-900/30 rounded-full mb-8">
-            <span class="relative flex h-3 w-3">
-                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
-                <span class="relative inline-flex rounded-full h-3 w-3 bg-green-500"></span>
-            </span>
-            <span class="text-sm font-medium text-green-700 dark:text-green-300">Scanner Ready</span>
+        <div class="scanner-status inline-flex items-center gap-2 px-4 py-2 bg-gray-100 dark:bg-gray-700 rounded-full mb-8">
+            <span class="relative flex h-3 w-3 bg-gray-400 rounded-full"></span>
+            <span class="text-sm font-medium text-gray-600 dark:text-gray-400">Connecting...</span>
         </div>
         
         <!-- Walk-in Option -->
         <div class="pt-8 border-t border-gray-300 dark:border-gray-600">
             <p class="text-base text-gray-600 dark:text-gray-400 mb-4">Don't have an NFC tag?</p>
-            <div class="flex gap-4 justify-center">
+            <div class="flex gap-4 justify-center flex-wrap">
                 <button onclick="showWalkInForm()" class="inline-flex items-center gap-2 px-6 py-3 bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-900 dark:text-white font-semibold rounded-lg transition-colors">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
@@ -33,6 +30,15 @@
                     </svg>
                     Search Patient
                 </button>
+                @if(config('app.debug'))
+                <button onclick="simulateScan()" class="inline-flex items-center gap-2 px-6 py-3 bg-yellow-500 hover:bg-yellow-600 text-white font-semibold rounded-lg transition-colors">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                    Test Scan
+                </button>
+                @endif
             </div>
         </div>
     </div>

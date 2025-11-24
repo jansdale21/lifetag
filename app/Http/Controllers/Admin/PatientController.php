@@ -7,6 +7,7 @@ use App\Models\Patient;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\View\View;
 
 class PatientController extends Controller
@@ -18,15 +19,16 @@ class PatientController extends Controller
     {
         $query = Patient::query()->with(['nfcTag', 'parents']);
 
-        // Search functionality
-        if ($search = $request->input('search')) {
+        // Search functionality - search by name, phone, email, or NFC tag UID
+        if ($request->filled('search')) {
+            $search = $request->search;
             $query->where(function ($q) use ($search) {
-                $q->where('first_name', 'like', "%{$search}%")
-                    ->orWhere('last_name', 'like', "%{$search}%")
-                    ->orWhere('contact_number', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%")
+                $q->whereRaw('LOWER(first_name) LIKE ?', ['%'.strtolower($search).'%'])
+                    ->orWhereRaw('LOWER(last_name) LIKE ?', ['%'.strtolower($search).'%'])
+                    ->orWhereRaw('LOWER(contact_number) LIKE ?', ['%'.strtolower($search).'%'])
+                    ->orWhereRaw('LOWER(email) LIKE ?', ['%'.strtolower($search).'%'])
                     ->orWhereHas('nfcTag', function ($q) use ($search) {
-                        $q->where('tag_uid', 'like', "%{$search}%");
+                        $q->whereRaw('LOWER(tag_uid) LIKE ?', ['%'.strtolower($search).'%']);
                     });
             });
         }
@@ -42,7 +44,7 @@ class PatientController extends Controller
         }
 
         // Filter patients with/without NFC tags
-        if ($request->has('has_nfc')) {
+        if ($request->filled('has_nfc')) {
             $hasNfc = $request->boolean('has_nfc');
             if ($hasNfc) {
                 $query->has('nfcTag');
@@ -257,15 +259,28 @@ class PatientController extends Controller
 
         $patient->update($patientData);
 
-        // Sync parent links if provided
-        if ($request->has('parent_user_ids')) {
-            // Get current parent IDs
-            $currentParentIds = $patient->parentLinks()->pluck('parent_user_id')->toArray();
-            $newParentIds = $validated['parent_user_ids'] ?? [];
+        // Sync parent links
+        // Get current parent IDs (only non-soft-deleted)
+        $currentParentIds = $patient->parentLinks()->pluck('parent_user_id')->toArray();
+        $newParentIds = $validated['parent_user_ids'] ?? [];
 
-            // Add new parents
-            $toAdd = array_diff($newParentIds, $currentParentIds);
-            foreach ($toAdd as $parentId) {
+        Log::info('Parent link sync', [
+            'patient_id' => $patient->id,
+            'current' => $currentParentIds,
+            'submitted' => $newParentIds,
+        ]);
+
+        // Add new parents (restore if soft-deleted, create if new)
+        $toAdd = array_diff($newParentIds, $currentParentIds);
+        foreach ($toAdd as $parentId) {
+            // Check if soft-deleted link exists
+            $existingLink = $patient->parentLinks()->withTrashed()->where('parent_user_id', $parentId)->first();
+            
+            if ($existingLink && $existingLink->trashed()) {
+                // Restore soft-deleted link
+                $existingLink->restore();
+            } elseif (!$existingLink) {
+                // Create new link
                 $patient->parentLinks()->create([
                     'parent_user_id' => $parentId,
                     'verification_status' => 'verified',
@@ -273,9 +288,11 @@ class PatientController extends Controller
                     'verified_at' => now(),
                 ]);
             }
+        }
 
-            // Remove unselected parents
-            $toRemove = array_diff($currentParentIds, $newParentIds);
+        // Remove unselected parents (soft delete)
+        $toRemove = array_diff($currentParentIds, $newParentIds);
+        if (!empty($toRemove)) {
             $patient->parentLinks()->whereIn('parent_user_id', $toRemove)->delete();
         }
 

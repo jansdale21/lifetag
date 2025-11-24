@@ -161,19 +161,26 @@
         @endif
     </div>
 
-    <!-- Medical Records / Visit History Section -->
+    <!-- Visit History Section (Main Section) -->
     <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-6 mb-6">
-        <div class="flex justify-between items-center mb-4">
-            <h2 class="text-xl font-semibold text-gray-900 dark:text-white flex items-center">
+        <div class="flex justify-between items-center mb-6">
+            <h2 class="text-2xl font-bold text-gray-900 dark:text-white flex items-center">
+                <svg class="h-7 w-7 mr-2 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                </svg>
                 Visit History
             </h2>
+            <span class="text-sm text-gray-500 dark:text-gray-400">Complete medical records</span>
         </div>
 
         @php
-            $recentVisits = $patient->visits()->orderBy('visit_date', 'desc')->limit(10)->get();
+            $allVisits = $patient->visits()
+                ->with(['chiefComplaints', 'diagnosisCodes', 'prescriptions.inventoryItem', 'vitalSigns', 'growthRecords'])
+                ->orderBy('visit_date', 'desc')
+                ->get();
         @endphp
 
-        @if($recentVisits->isEmpty())
+        @if($allVisits->isEmpty())
             <div class="text-center py-12">
                 <svg class="mx-auto h-16 w-16 text-gray-300 dark:text-gray-600 mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
@@ -183,92 +190,268 @@
             </div>
         @else
             <div class="space-y-4">
-                @foreach($recentVisits as $visit)
-                    <div class="border border-gray-200 dark:border-gray-700 rounded-lg p-5 hover:shadow-md transition-shadow">
-                        <!-- Visit Header -->
-                        <div class="flex justify-between items-start mb-3">
+                @foreach($allVisits as $visit)
+                    <div class="border-2 border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden hover:border-blue-300 dark:hover:border-blue-700 transition-all">
+                        <!-- Visit Header - Always Visible -->
+                        <div class="bg-gradient-to-r from-gray-50 to-white dark:from-gray-800 dark:to-gray-800 p-5 cursor-pointer" 
+                             onclick="toggleVisit{{ $visit->id }}()">
+                            <div class="flex justify-between items-start">
+                                <div class="flex-1">
+                                    <div class="flex items-center gap-3 mb-2">
+                                        <h3 class="font-bold text-gray-900 dark:text-white text-xl">
+                                            {{ $visit->visit_date->format('F d, Y') }}
+                                        </h3>
+                                        <span class="px-3 py-1 rounded-full text-xs font-semibold
+                                            {{ $visit->visit_type === 'checkup' ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300' : '' }}
+                                            {{ $visit->visit_type === 'vaccination' ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300' : '' }}
+                                            {{ $visit->visit_type === 'sick_visit' ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300' : '' }}
+                                            {{ $visit->visit_type === 'follow_up' ? 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300' : '' }}
+                                            {{ $visit->visit_type === 'emergency' ? 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300' : '' }}">
+                                            {{ ucfirst(str_replace('_', ' ', $visit->visit_type)) }}
+                                        </span>
+                                    </div>
+                                    
+                                    <div class="flex flex-wrap gap-4 text-sm text-gray-600 dark:text-gray-400">
+                                        <span class="inline-flex items-center">
+                                            <svg class="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                            </svg>
+                                            {{ $visit->visit_date->diffForHumans() }}
+                                        </span>
+                                        
+                                        @if($visit->chiefComplaints && $visit->chiefComplaints->isNotEmpty())
+                                        <span class="inline-flex items-center text-yellow-600 dark:text-yellow-400">
+                                            <svg class="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                                            </svg>
+                                            {{ $visit->chiefComplaints->pluck('complaint')->take(2)->join(', ') }}{{ $visit->chiefComplaints->count() > 2 ? '...' : '' }}
+                                        </span>
+                                        @endif
+                                        
+                                        @if($visit->prescriptions && $visit->prescriptions->isNotEmpty())
+                                        <span class="inline-flex items-center text-green-600 dark:text-green-400">
+                                            💊 {{ $visit->prescriptions->count() }} prescription(s)
+                                        </span>
+                                        @endif
+                                    </div>
+                                </div>
+                                
+                                <button class="ml-4 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-transform" id="icon{{ $visit->id }}">
+                                    <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Visit Details - Collapsible -->
+                        <div id="visit{{ $visit->id }}" class="hidden bg-white dark:bg-gray-800 p-6 space-y-6">
+                            
+                            <!-- Chief Complaints -->
+                            @if($visit->chiefComplaints && $visit->chiefComplaints->isNotEmpty())
                             <div>
-                                <h3 class="font-semibold text-gray-900 dark:text-white text-lg">
-                                    {{ $visit->visit_date->format('F d, Y') }}
-                                </h3>
-                                <p class="text-sm text-gray-500 dark:text-gray-400">
-                                    <span class="inline-flex items-center">
-                                        <svg class="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                        </svg>
-                                        {{ $visit->visit_date->diffForHumans() }}
-                                    </span>
-                                </p>
+                                <h4 class="text-sm font-bold text-gray-700 dark:text-gray-300 mb-2 flex items-center">
+                                    <svg class="h-5 w-5 mr-2 text-yellow-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                                    </svg>
+                                    Chief Complaints
+                                </h4>
+                                <div class="flex flex-wrap gap-2">
+                                    @foreach($visit->chiefComplaints as $complaint)
+                                        <span class="inline-flex items-center px-3 py-1.5 bg-yellow-50 dark:bg-yellow-900/20 text-yellow-800 dark:text-yellow-300 text-sm rounded-lg font-medium">
+                                            {{ ucfirst($complaint->complaint) }}
+                                        </span>
+                                    @endforeach
+                                </div>
                             </div>
-                            <span class="px-3 py-1 rounded-full text-xs font-semibold
-                                {{ $visit->visit_type === 'checkup' ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300' : '' }}
-                                {{ $visit->visit_type === 'vaccination' ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300' : '' }}
-                                {{ $visit->visit_type === 'consultation' ? 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300' : '' }}
-                                {{ $visit->visit_type === 'follow_up' ? 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300' : '' }}
-                                {{ $visit->visit_type === 'emergency' ? 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300' : '' }}">
-                                {{ ucfirst(str_replace('_', ' ', $visit->visit_type)) }}
-                            </span>
-                        </div>
+                            @endif
 
-                        <!-- Chief Complaint -->
-                        @if($visit->chiefComplaints && $visit->chiefComplaints->isNotEmpty())
-                        <div class="mb-3">
-                            <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Chief Complaint:</p>
-                            <div class="flex flex-wrap gap-2">
-                                @foreach($visit->chiefComplaints as $complaint)
-                                    <span class="inline-flex items-center px-2 py-1 bg-yellow-50 dark:bg-yellow-900/20 text-yellow-800 dark:text-yellow-300 text-sm rounded">
-                                        {{ $complaint->complaint }}
-                                    </span>
-                                @endforeach
+                            <!-- Vital Signs & Growth -->
+                            @php
+                                $vital = $visit->vitalSigns->first();
+                                $growth = $visit->growthRecords->first();
+                            @endphp
+                            @if($vital || $growth)
+                            <div>
+                                <h4 class="text-sm font-bold text-gray-700 dark:text-gray-300 mb-3 flex items-center">
+                                    <svg class="h-5 w-5 mr-2 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 00-2-2m0 0h2a2 2 0 012 2v6a2 2 0 01-2 2h-2a2 2 0 01-2-2v-6z" />
+                                    </svg>
+                                    Vital Signs & Growth
+                                </h4>
+                                <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                                    @if($vital)
+                                        @if($vital->temperature)
+                                        <div class="bg-red-50 dark:bg-red-900/10 rounded-lg p-3 text-center">
+                                            <p class="text-xs text-gray-600 dark:text-gray-400 mb-1">Temperature</p>
+                                            <p class="text-lg font-bold text-gray-900 dark:text-white">{{ $vital->temperature }}°C</p>
+                                        </div>
+                                        @endif
+                                        @if($vital->blood_pressure_systolic)
+                                        <div class="bg-purple-50 dark:bg-purple-900/10 rounded-lg p-3 text-center">
+                                            <p class="text-xs text-gray-600 dark:text-gray-400 mb-1">Blood Pressure</p>
+                                            <p class="text-lg font-bold text-gray-900 dark:text-white">{{ $vital->blood_pressure_systolic }}/{{ $vital->blood_pressure_diastolic }}</p>
+                                        </div>
+                                        @endif
+                                    @endif
+                                    @if($growth)
+                                        @if($growth->weight)
+                                        <div class="bg-green-50 dark:bg-green-900/10 rounded-lg p-3 text-center">
+                                            <p class="text-xs text-gray-600 dark:text-gray-400 mb-1">Weight</p>
+                                            <p class="text-lg font-bold text-gray-900 dark:text-white">⚖️ {{ $growth->weight }} kg</p>
+                                        </div>
+                                        @endif
+                                        @if($growth->height)
+                                        <div class="bg-blue-50 dark:bg-blue-900/10 rounded-lg p-3 text-center">
+                                            <p class="text-xs text-gray-600 dark:text-gray-400 mb-1">Height</p>
+                                            <p class="text-lg font-bold text-gray-900 dark:text-white">📏 {{ $growth->height }} cm</p>
+                                        </div>
+                                        @endif
+                                    @endif
+                                </div>
                             </div>
-                        </div>
-                        @endif
+                            @endif
 
-                        <!-- Diagnosis -->
-                        @if($visit->diagnosisCodes && $visit->diagnosisCodes->isNotEmpty())
-                        <div class="mb-3">
-                            <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Diagnosis:</p>
-                            <div class="flex flex-wrap gap-2">
-                                @foreach($visit->diagnosisCodes as $diagnosis)
-                                    <span class="inline-flex items-center px-2 py-1 bg-red-50 dark:bg-red-900/20 text-red-800 dark:text-red-300 text-sm rounded">
-                                        {{ $diagnosis->description }}
-                                    </span>
-                                @endforeach
+                            <!-- SOAP Notes -->
+                            @if($visit->subjective || $visit->objective || $visit->assessment || $visit->plan)
+                            <div>
+                                <h4 class="text-sm font-bold text-gray-700 dark:text-gray-300 mb-3">Clinical Notes (SOAP)</h4>
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    @if($visit->subjective)
+                                    <div class="bg-blue-50 dark:bg-blue-900/20 rounded-lg p-4">
+                                        <p class="text-xs font-bold text-blue-700 dark:text-blue-400 mb-2">
+                                            <span class="bg-blue-600 text-white px-2 py-0.5 rounded">S</span> Subjective
+                                        </p>
+                                        <p class="text-sm text-gray-700 dark:text-gray-300">{{ $visit->subjective }}</p>
+                                    </div>
+                                    @endif
+                                    @if($visit->objective)
+                                    <div class="bg-green-50 dark:bg-green-900/20 rounded-lg p-4">
+                                        <p class="text-xs font-bold text-green-700 dark:text-green-400 mb-2">
+                                            <span class="bg-green-600 text-white px-2 py-0.5 rounded">O</span> Objective
+                                        </p>
+                                        <p class="text-sm text-gray-700 dark:text-gray-300">{{ $visit->objective }}</p>
+                                    </div>
+                                    @endif
+                                    @if($visit->assessment)
+                                    <div class="bg-yellow-50 dark:bg-yellow-900/20 rounded-lg p-4">
+                                        <p class="text-xs font-bold text-yellow-700 dark:text-yellow-400 mb-2">
+                                            <span class="bg-yellow-600 text-white px-2 py-0.5 rounded">A</span> Assessment
+                                        </p>
+                                        <p class="text-sm text-gray-700 dark:text-gray-300">{{ $visit->assessment }}</p>
+                                    </div>
+                                    @endif
+                                    @if($visit->plan)
+                                    <div class="bg-purple-50 dark:bg-purple-900/20 rounded-lg p-4">
+                                        <p class="text-xs font-bold text-purple-700 dark:text-purple-400 mb-2">
+                                            <span class="bg-purple-600 text-white px-2 py-0.5 rounded">P</span> Plan
+                                        </p>
+                                        <p class="text-sm text-gray-700 dark:text-gray-300">{{ $visit->plan }}</p>
+                                    </div>
+                                    @endif
+                                </div>
                             </div>
-                        </div>
-                        @endif
+                            @endif
 
-                        <!-- Assessment -->
-                        @if($visit->assessment)
-                        <div class="mb-3 bg-blue-50 dark:bg-blue-900/10 rounded p-3">
-                            <p class="text-xs font-medium text-blue-700 dark:text-blue-400 mb-1">Assessment:</p>
-                            <p class="text-sm text-gray-700 dark:text-gray-300">{{ $visit->assessment }}</p>
-                        </div>
-                        @endif
+                            <!-- Diagnosis Codes -->
+                            @if($visit->diagnosisCodes && $visit->diagnosisCodes->isNotEmpty())
+                            <div>
+                                <h4 class="text-sm font-bold text-gray-700 dark:text-gray-300 mb-2 flex items-center">
+                                    <svg class="h-5 w-5 mr-2 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                    </svg>
+                                    Diagnosis
+                                </h4>
+                                <div class="space-y-2">
+                                    @foreach($visit->diagnosisCodes as $diagnosis)
+                                        @php
+                                            $cleanDescription = trim(preg_replace('/, unspecified$/i', '', $diagnosis->description));
+                                        @endphp
+                                        <div class="bg-red-50 dark:bg-red-900/20 rounded-lg p-3">
+                                            <p class="font-semibold text-red-900 dark:text-red-300 text-sm">{{ $diagnosis->code }}</p>
+                                            <p class="text-sm text-red-800 dark:text-red-400">{{ $cleanDescription }}</p>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            </div>
+                            @endif
 
-                        <!-- Treatment Plan -->
-                        @if($visit->plan)
-                        <div class="mb-3 bg-green-50 dark:bg-green-900/10 rounded p-3">
-                            <p class="text-xs font-medium text-green-700 dark:text-green-400 mb-1">Treatment Plan:</p>
-                            <p class="text-sm text-gray-700 dark:text-gray-300">{{ $visit->plan }}</p>
-                        </div>
-                        @endif
+                            <!-- Prescriptions -->
+                            @if($visit->prescriptions && $visit->prescriptions->isNotEmpty())
+                            <div>
+                                <h4 class="text-sm font-bold text-gray-700 dark:text-gray-300 mb-3 flex items-center">
+                                    <span class="text-lg mr-2">💊</span>
+                                    Prescriptions ({{ $visit->prescriptions->count() }})
+                                </h4>
+                                <div class="space-y-3">
+                                    @foreach($visit->prescriptions as $prescription)
+                                    <div class="bg-gradient-to-r from-green-50 to-emerald-50 dark:from-green-900/10 dark:to-emerald-900/10 border border-green-200 dark:border-green-800 rounded-lg p-4">
+                                        <div class="flex justify-between items-start mb-2">
+                                            <h5 class="font-bold text-gray-900 dark:text-white">{{ $prescription->medication_name }}</h5>
+                                            @if($prescription->is_custom)
+                                            <span class="px-2 py-1 bg-purple-100 dark:bg-purple-900/30 text-purple-800 dark:text-purple-300 text-xs font-medium rounded-full">Custom</span>
+                                            @endif
+                                        </div>
+                                        @if($prescription->generic_name)
+                                        <p class="text-sm text-gray-600 dark:text-gray-400 mb-3">Generic: {{ $prescription->generic_name }}</p>
+                                        @endif
+                                        
+                                        <div class="grid grid-cols-2 gap-2 mb-3">
+                                            <div class="text-sm">
+                                                <span class="font-medium text-gray-700 dark:text-gray-300">Dosage:</span>
+                                                <span class="text-gray-900 dark:text-white">{{ $prescription->dosage }}</span>
+                                            </div>
+                                            <div class="text-sm">
+                                                <span class="font-medium text-gray-700 dark:text-gray-300">Frequency:</span>
+                                                <span class="text-gray-900 dark:text-white">{{ $prescription->frequency }}</span>
+                                            </div>
+                                            <div class="text-sm">
+                                                <span class="font-medium text-gray-700 dark:text-gray-300">Duration:</span>
+                                                <span class="text-gray-900 dark:text-white">{{ $prescription->duration ?: 'As directed' }}</span>
+                                            </div>
+                                            <div class="text-sm">
+                                                <span class="font-medium text-gray-700 dark:text-gray-300">Quantity:</span>
+                                                <span class="text-gray-900 dark:text-white">{{ $prescription->quantity }}</span>
+                                            </div>
+                                        </div>
+                                        
+                                        @if($prescription->instructions)
+                                        <div class="bg-blue-100 dark:bg-blue-900/30 rounded p-2 text-sm">
+                                            <span class="font-medium text-blue-900 dark:text-blue-300">Instructions:</span>
+                                            <span class="text-blue-800 dark:text-blue-400">{{ $prescription->instructions }}</span>
+                                        </div>
+                                        @endif
+                                    </div>
+                                    @endforeach
+                                </div>
+                            </div>
+                            @endif
 
-                        <!-- Notes -->
-                        @if($visit->notes)
-                        <div class="mt-3 pt-3 border-t border-gray-200 dark:border-gray-700">
-                            <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Additional Notes:</p>
-                            <p class="text-sm text-gray-600 dark:text-gray-400">{{ $visit->notes }}</p>
+                            <!-- Additional Notes -->
+                            @if($visit->notes)
+                            <div class="bg-gray-50 dark:bg-gray-700/50 rounded-lg p-4">
+                                <h4 class="text-sm font-bold text-gray-700 dark:text-gray-300 mb-2">Additional Notes</h4>
+                                <p class="text-sm text-gray-700 dark:text-gray-300">{{ $visit->notes }}</p>
+                            </div>
+                            @endif
                         </div>
-                        @endif
                     </div>
+                    
+                    <script>
+                    function toggleVisit{{ $visit->id }}() {
+                        const details = document.getElementById('visit{{ $visit->id }}');
+                        const icon = document.getElementById('icon{{ $visit->id }}');
+                        details.classList.toggle('hidden');
+                        icon.style.transform = details.classList.contains('hidden') ? 'rotate(0deg)' : 'rotate(180deg)';
+                    }
+                    </script>
                 @endforeach
             </div>
         @endif
     </div>
 
     <!-- Vaccinations Section -->
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-6">
+    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-6 mb-8">
         <h2 class="text-xl font-semibold text-gray-900 dark:text-white mb-4">Vaccination History</h2>
 
         @if($patient->vaccinations->isEmpty())
@@ -302,8 +485,8 @@
 
     <!-- Medical History Section -->
     @if($patient->birth_weight || $patient->allergies || $patient->chronic_conditions || $patient->family_history)
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-6 mb-6">
-        <h2 class="text-xl font-semibold text-gray-900 dark:text-white mb-4">📋 Medical History</h2>
+    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-6 mb-8">
+        <h2 class="text-xl font-semibold text-gray-900 dark:text-white mb-6">📋 Medical History</h2>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
             <!-- Birth Information -->

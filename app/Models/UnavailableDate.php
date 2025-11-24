@@ -12,6 +12,7 @@ class UnavailableDate extends Model
         'end_time',
         'reason',
         'type',
+        'appointment_slot_id',
         'created_by',
     ];
 
@@ -25,6 +26,14 @@ class UnavailableDate extends Model
     public function creator()
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /**
+     * Get the appointment slot if this unavailable date blocks a specific slot
+     */
+    public function appointmentSlot()
+    {
+        return $this->belongsTo(AppointmentSlot::class, 'appointment_slot_id');
     }
 
     /**

@@ -30,6 +30,21 @@
 
     <!-- Search and Filters -->
     <div class="rounded-lg bg-white p-4 shadow dark:bg-gray-800">
+        <!-- NFC Scan Button -->
+        <div class="mb-4 pb-4 border-b border-gray-200 dark:border-gray-700">
+            <button type="button" id="nfc-scan-btn" class="w-full sm:w-auto inline-flex items-center justify-center gap-3 px-6 py-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-semibold rounded-lg shadow-lg hover:shadow-xl transition-all duration-200 transform hover:scale-105">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+                </svg>
+                <span id="nfc-scan-text">Scan NFC Tag to Filter Patient</span>
+                <svg id="nfc-scan-spinner" class="hidden w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+            </button>
+            <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">Tap a patient's NFC tag to instantly view their record</p>
+        </div>
+
         <form method="GET" action="{{ route('admin.patients.index') }}" class="space-y-4">
             <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
                 <!-- Search -->
@@ -211,6 +226,94 @@
 
 
 @push('scripts')
+<script>
+    let ws = null;
+    let isScanning = false;
+
+    // Connect to WebSocket for NFC scanning
+    function connectWebSocket() {
+        ws = new WebSocket('ws://localhost:3001');
+        
+        ws.onopen = () => {
+            console.log('Connected to NFC scanner');
+        };
+        
+        ws.onmessage = (event) => {
+            try {
+                const message = JSON.parse(event.data);
+                
+                if (message.type === 'tag_scanned' && isScanning) {
+                    handleTagScan(message.data.tag_uid);
+                }
+            } catch (error) {
+                console.error('WebSocket message error:', error);
+            }
+        };
+        
+        ws.onerror = (error) => {
+            console.error('WebSocket error:', error);
+        };
+        
+        ws.onclose = () => {
+            console.log('WebSocket disconnected');
+            setTimeout(connectWebSocket, 5000);
+        };
+    }
+
+    // Handle NFC tag scan
+    async function handleTagScan(tagUid) {
+        console.log('Tag scanned:', tagUid);
+        
+        // Update UI
+        document.getElementById('nfc-scan-text').textContent = 'Tag detected, finding patient...';
+        
+        try {
+            // Search for patient with this NFC tag
+            const searchInput = document.querySelector('input[name="search"]');
+            searchInput.value = tagUid;
+            
+            // Submit form to search
+            searchInput.closest('form').submit();
+        } catch (error) {
+            console.error('Error processing tag:', error);
+            resetNfcButton();
+            alert('Error finding patient with this NFC tag');
+        }
+    }
+
+    // Reset NFC button state
+    function resetNfcButton() {
+        isScanning = false;
+        document.getElementById('nfc-scan-text').textContent = 'Scan NFC Tag to Filter Patient';
+        document.getElementById('nfc-scan-spinner').classList.add('hidden');
+        document.getElementById('nfc-scan-btn').classList.remove('opacity-75', 'cursor-wait');
+    }
+
+    // NFC Scan button click
+    document.getElementById('nfc-scan-btn').addEventListener('click', function() {
+        if (isScanning) {
+            // Stop scanning
+            resetNfcButton();
+        } else {
+            // Start scanning
+            isScanning = true;
+            this.classList.add('opacity-75', 'cursor-wait');
+            document.getElementById('nfc-scan-text').textContent = 'Waiting for NFC tag...';
+            document.getElementById('nfc-scan-spinner').classList.remove('hidden');
+            
+            // Auto-stop after 30 seconds
+            setTimeout(() => {
+                if (isScanning) {
+                    resetNfcButton();
+                    alert('NFC scan timeout. Please try again.');
+                }
+            }, 30000);
+        }
+    });
+
+    // Connect on page load
+    connectWebSocket();
+</script>
 @endpush
 
 @endsection

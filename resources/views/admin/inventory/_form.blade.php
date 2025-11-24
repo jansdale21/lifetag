@@ -200,11 +200,14 @@
                 :value="old('supplier_name', $inventoryItem->supplier_name ?? '')"
             >
                 <option value="">Select Supplier</option>
-                <option value="ABC Medical Supplies" {{ old('supplier_name', $inventoryItem->supplier_name ?? '') === 'ABC Medical Supplies' ? 'selected' : '' }}>ABC Medical Supplies</option>
-                <option value="Metro Drug Inc." {{ old('supplier_name', $inventoryItem->supplier_name ?? '') === 'Metro Drug Inc.' ? 'selected' : '' }}>Metro Drug Inc.</option>
-                <option value="Philippine Pharma Distributors" {{ old('supplier_name', $inventoryItem->supplier_name ?? '') === 'Philippine Pharma Distributors' ? 'selected' : '' }}>Philippine Pharma Distributors</option>
-                <option value="MedExpress" {{ old('supplier_name', $inventoryItem->supplier_name ?? '') === 'MedExpress' ? 'selected' : '' }}>MedExpress</option>
-                <option value="Zuellig Pharma" {{ old('supplier_name', $inventoryItem->supplier_name ?? '') === 'Zuellig Pharma' ? 'selected' : '' }}>Zuellig Pharma</option>
+                <option value="United Laboratories Inc." {{ old('supplier_name', $inventoryItem->supplier_name ?? '') === 'United Laboratories Inc.' ? 'selected' : '' }}>United Laboratories Inc.</option>
+                <option value="Pfizer Philippines Inc." {{ old('supplier_name', $inventoryItem->supplier_name ?? '') === 'Pfizer Philippines Inc.' ? 'selected' : '' }}>Pfizer Philippines Inc.</option>
+                <option value="GlaxoSmithKline Philippines" {{ old('supplier_name', $inventoryItem->supplier_name ?? '') === 'GlaxoSmithKline Philippines' ? 'selected' : '' }}>GlaxoSmithKline Philippines</option>
+                <option value="Sanofi-Aventis Philippines Inc." {{ old('supplier_name', $inventoryItem->supplier_name ?? '') === 'Sanofi-Aventis Philippines Inc.' ? 'selected' : '' }}>Sanofi-Aventis Philippines Inc.</option>
+                <option value="Novartis Healthcare Philippines Inc." {{ old('supplier_name', $inventoryItem->supplier_name ?? '') === 'Novartis Healthcare Philippines Inc.' ? 'selected' : '' }}>Novartis Healthcare Philippines Inc.</option>
+                <option value="AstraZeneca Philippines Inc." {{ old('supplier_name', $inventoryItem->supplier_name ?? '') === 'AstraZeneca Philippines Inc.' ? 'selected' : '' }}>AstraZeneca Philippines Inc.</option>
+                <option value="MSD Philippines Inc." {{ old('supplier_name', $inventoryItem->supplier_name ?? '') === 'MSD Philippines Inc.' ? 'selected' : '' }}>MSD Philippines Inc.</option>
+                <option value="Wyeth Philippines Inc." {{ old('supplier_name', $inventoryItem->supplier_name ?? '') === 'Wyeth Philippines Inc.' ? 'selected' : '' }}>Wyeth Philippines Inc.</option>
             </x-form.input>
 
             <!-- Supplier Contact -->

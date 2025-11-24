@@ -70,13 +70,30 @@
     <div class="rounded-lg bg-white p-4 shadow dark:bg-gray-800">
         <form method="GET" action="{{ route('admin.nfc-tags.index') }}" class="space-y-4">
             <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <!-- Search -->
-                <x-form.input
-                    name="search"
-                    label="Search"
-                    placeholder="Tag UID or patient name..."
-                    :value="request('search')"
-                />
+                <!-- Search with Scan Button -->
+                <div>
+                    <label for="search" class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                        Search
+                    </label>
+                    <input
+                        type="text"
+                        name="search"
+                        id="search"
+                        placeholder="Tag UID or patient name..."
+                        value="{{ request('search') }}"
+                        class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                    />
+                    <button
+                        type="button"
+                        class="mt-2 w-full px-3 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg transition-colors flex items-center justify-center gap-2"
+                        id="scan-tag-search-btn"
+                        title="Scan NFC tag to search">
+                        <svg class="size-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path>
+                        </svg>
+                        Scan
+                    </button>
+                </div>
 
                 <!-- Status Filter -->
                 <x-form.input
@@ -234,6 +251,112 @@
 
 
 @push('scripts')
+<script>
+    let ws = null;
+    let isScanning = false;
+
+    // Connect to WebSocket for NFC scanning
+    function connectWebSocket() {
+        ws = new WebSocket('ws://localhost:3001');
+        
+        ws.onopen = () => {
+            console.log('Connected to NFC scanner');
+        };
+        
+        ws.onmessage = (event) => {
+            try {
+                const message = JSON.parse(event.data);
+                
+                if (message.type === 'tag_scanned' && isScanning) {
+                    handleTagScan(message.data.tag_uid);
+                }
+            } catch (error) {
+                console.error('WebSocket message error:', error);
+            }
+        };
+        
+        ws.onerror = (error) => {
+            console.error('WebSocket error:', error);
+        };
+        
+        ws.onclose = () => {
+            console.log('WebSocket disconnected');
+            setTimeout(connectWebSocket, 5000);
+        };
+    }
+
+    // Handle NFC tag scan
+    function handleTagScan(tagUid) {
+        console.log('Tag scanned:', tagUid);
+        
+        // Update button text
+        const scanButton = document.getElementById('scan-tag-search-btn');
+        const originalContent = scanButton.innerHTML;
+        scanButton.innerHTML = `
+            <svg class="size-5 animate-spin" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            Tag detected...
+        `;
+        
+        try {
+            // Fill search input with scanned tag UID
+            const searchInput = document.querySelector('input[name="search"]');
+            searchInput.value = tagUid;
+            
+            // Submit form to search
+            searchInput.closest('form').submit();
+        } catch (error) {
+            console.error('Error processing tag:', error);
+            resetScanButton();
+            alert('Error searching for this NFC tag');
+        }
+    }
+
+    // Reset scan button state
+    function resetScanButton() {
+        isScanning = false;
+        const scanButton = document.getElementById('scan-tag-search-btn');
+        scanButton.innerHTML = `
+            <svg class="size-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path>
+            </svg>
+            Scan
+        `;
+        scanButton.classList.remove('opacity-75', 'cursor-wait');
+    }
+
+    // Scan button click handler
+    document.getElementById('scan-tag-search-btn').addEventListener('click', function() {
+        if (isScanning) {
+            // Stop scanning
+            resetScanButton();
+        } else {
+            // Start scanning
+            isScanning = true;
+            this.classList.add('opacity-75', 'cursor-wait');
+            this.innerHTML = `
+                <svg class="size-5 animate-spin" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                Waiting for tag...
+            `;
+            
+            // Auto-stop after 30 seconds
+            setTimeout(() => {
+                if (isScanning) {
+                    resetScanButton();
+                    alert('NFC scan timeout. Please try again.');
+                }
+            }, 30000);
+        }
+    });
+
+    // Connect on page load
+    connectWebSocket();
+</script>
 @endpush
 
 @endsection

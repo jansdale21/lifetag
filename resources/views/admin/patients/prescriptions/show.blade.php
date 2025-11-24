@@ -12,7 +12,7 @@
         Back to Prescriptions
     </a>
 
-    <!-- Header with Print Button -->
+    <!-- Header with Action Buttons -->
     <div class="flex items-center justify-between">
         <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-white">💊 Prescription Details</h1>
@@ -20,9 +20,17 @@
                 {{ $patient->first_name }} {{ $patient->last_name }}
             </p>
         </div>
-        <button onclick="window.print()" class="rounded-lg bg-blue-600 px-4 py-2 text-white hover:bg-blue-700 print:hidden">
-            🖨️ Print
-        </button>
+        <div class="flex gap-2 print:hidden">
+            <a href="{{ route('admin.prescriptions.print', $prescription) }}" 
+               target="_blank"
+               class="rounded-lg bg-blue-600 px-4 py-2 text-white hover:bg-blue-700 flex items-center gap-2">
+                🖨️ Print
+            </a>
+            <button onclick="emailPrescription()" 
+                    class="rounded-lg bg-green-600 px-4 py-2 text-white hover:bg-green-700 flex items-center gap-2">
+                ✉️ Email
+            </button>
+        </div>
     </div>
 
     <!-- Prescription Card (Printable) -->
@@ -169,5 +177,31 @@
         }
     }
 </style>
+
+<script>
+function emailPrescription() {
+    if (confirm('Send this prescription to the parent\'s email?')) {
+        fetch('{{ route('admin.prescriptions.email', $prescription) }}', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': '{{ csrf_token() }}'
+            }
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                alert('Prescription sent successfully!');
+            } else {
+                alert('Failed to send prescription: ' + (data.message || 'Unknown error'));
+            }
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            alert('Failed to send prescription email');
+        });
+    }
+}
+</script>
 @endpush
 @endsection

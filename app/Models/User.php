@@ -21,6 +21,8 @@ class User extends Authenticatable
         'password',
         'role',
         'contact_number',
+        'phone',
+        'address',
         'is_active',
         'last_login_at',
         'failed_login_attempts',
@@ -56,6 +58,7 @@ class User extends Authenticatable
     {
         return $this->belongsToMany(Patient::class, 'patient_parent_links', 'parent_user_id', 'patient_id')
             ->withPivot('verification_status', 'verification_method', 'verified_at')
+            ->wherePivotNull('deleted_at')
             ->withTimestamps();
     }
 
@@ -83,15 +86,5 @@ class User extends Authenticatable
     public function auditLogs(): HasMany
     {
         return $this->hasMany(AuditLog::class);
-    }
-
-    public function tickets(): HasMany
-    {
-        return $this->hasMany(Ticket::class, 'created_by');
-    }
-
-    public function assignedTickets(): HasMany
-    {
-        return $this->hasMany(Ticket::class, 'assigned_to');
     }
 }

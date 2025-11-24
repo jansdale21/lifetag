@@ -39,24 +39,25 @@ class NfcTagController extends Controller
     {
         $query = NfcTag::query()->with(['patient', 'lastScannedBy']);
 
-        // Search functionality
-        if ($search = $request->input('search')) {
+        // Search functionality - search by tag UID or patient name
+        if ($request->filled('search')) {
+            $search = $request->search;
             $query->where(function ($q) use ($search) {
-                $q->where('tag_uid', 'like', "%{$search}%")
+                $q->whereRaw('LOWER(tag_uid) LIKE ?', ['%'.strtolower($search).'%'])
                     ->orWhereHas('patient', function ($q) use ($search) {
-                        $q->where('first_name', 'like', "%{$search}%")
-                            ->orWhere('last_name', 'like', "%{$search}%");
+                        $q->whereRaw('LOWER(first_name) LIKE ?', ['%'.strtolower($search).'%'])
+                            ->orWhereRaw('LOWER(last_name) LIKE ?', ['%'.strtolower($search).'%']);
                     });
             });
         }
 
         // Filter by status
-        if ($request->has('is_active')) {
+        if ($request->filled('is_active')) {
             $query->where('is_active', $request->boolean('is_active'));
         }
 
         // Filter by assignment status
-        if ($request->has('assigned')) {
+        if ($request->filled('assigned')) {
             $assigned = $request->boolean('assigned');
             if ($assigned) {
                 $query->whereNotNull('patient_id');

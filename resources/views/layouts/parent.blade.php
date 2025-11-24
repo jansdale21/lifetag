@@ -17,7 +17,7 @@
     <link href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600,700" rel="stylesheet" />
 
     <!-- Vite Assets -->
-    @vite(['resources/css/app.css', 'resources/js/theme-toggle.js', 'resources/js/mobile-menu.js'])
+    @vite(['resources/css/app.css', 'resources/js/theme-toggle.js', 'resources/js/mobile-menu.js', 'resources/js/dropdown.js'])
 </head>
 <body class="font-sans antialiased bg-gray-50 dark:bg-gray-900 page-enter">
     <div class="min-h-screen">

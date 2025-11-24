@@ -461,33 +461,81 @@
         <span class="ml-2 text-xs text-gray-500 dark:text-gray-400">Optional</span>
     </div>
 
+    <!-- Currently Linked Parents -->
+    @if(isset($patient) && $patient->parents->isNotEmpty())
     <div class="mb-4">
-        <input
-            type="text"
-            id="parent-search"
-            placeholder="Search by name or email..."
-            class="w-full rounded-lg border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-        />
-    </div>
-
-    <div class="max-h-64 space-y-2 overflow-y-auto">
-        @foreach($availableParents as $parent)
-            <label class="parent-item flex cursor-pointer items-center gap-3 rounded-lg border p-3 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-700"
-                   data-name="{{ strtolower($parent->name) }}"
-                   data-email="{{ strtolower($parent->email ?? '') }}">
-                <input
-                    type="checkbox"
-                    name="parent_user_ids[]"
-                    value="{{ $parent->id }}"
-                    {{ in_array($parent->id, old('parent_user_ids', isset($patient) && $patient->parentUsers ? $patient->parentUsers->pluck('id')->toArray() : [])) ? 'checked' : '' }}
-                    class="rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:border-gray-600"
-                />
+        <h3 class="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">Currently Linked</h3>
+        <div class="space-y-2">
+            @foreach($patient->parents as $parent)
+            <div id="parent-{{ $parent->id }}" class="flex items-center justify-between rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-700">
                 <div class="flex-1">
                     <p class="font-medium text-gray-900 dark:text-white">{{ $parent->name }}</p>
                     <p class="text-sm text-gray-500 dark:text-gray-400">{{ $parent->email ?? 'No email' }}</p>
+                    @if($parent->pivot->verification_status === 'verified')
+                    <span class="mt-1 inline-block rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800 dark:bg-green-900/30 dark:text-green-300">
+                        ✓ Verified
+                    </span>
+                    @else
+                    <span class="mt-1 inline-block rounded-full bg-yellow-100 px-2 py-0.5 text-xs font-medium text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300">
+                        Pending
+                    </span>
+                    @endif
                 </div>
-            </label>
-        @endforeach
+                <input type="hidden" name="parent_user_ids[]" value="{{ $parent->id }}">
+                <button type="button" 
+                        onclick="removeParent(this, {{ $parent->id }})"
+                        class="ml-3 rounded-lg bg-red-100 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50">
+                    Remove
+                </button>
+            </div>
+            @endforeach
+        </div>
+    </div>
+    @endif
+
+    <!-- Add New Parent -->
+    <div>
+        <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+            Add Parent/Guardian
+        </label>
+        <div class="flex gap-2">
+            <div class="relative flex-1">
+                <input
+                    type="text"
+                    id="parent-search"
+                    placeholder="Type to search by name or email..."
+                    autocomplete="off"
+                    class="w-full rounded-lg border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                />
+                <div id="parent-dropdown" class="absolute z-10 mt-1 hidden w-full rounded-lg border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-800">
+                    <div class="max-h-64 overflow-y-auto p-2">
+                        @foreach($availableParents as $parent)
+                        <div class="parent-option cursor-pointer rounded p-2 hover:bg-gray-100 dark:hover:bg-gray-700"
+                             data-id="{{ $parent->id }}"
+                             data-name="{{ strtolower($parent->name) }}"
+                             data-email="{{ strtolower($parent->email ?? '') }}"
+                             onclick="selectParent({{ $parent->id }}, '{{ addslashes($parent->name) }}', '{{ addslashes($parent->email ?? 'No email') }}')"
+                             style="display: none;">
+                            <p class="font-medium text-gray-900 dark:text-white">{{ $parent->name }}</p>
+                            <p class="text-sm text-gray-500 dark:text-gray-400">{{ $parent->email ?? 'No email' }}</p>
+                        </div>
+                        @endforeach
+                        <p id="no-results" class="p-2 text-center text-sm text-gray-500 dark:text-gray-400" style="display: none;">
+                            No parents found
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            Search and select a parent account to link. They will receive appointment reminders and prescription emails.
+        </p>
+    </div>
+
+    <!-- Hidden container for newly added parents during creation -->
+    <div id="new-parents-container" class="mt-4 space-y-2 hidden">
+        <h3 class="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">To Be Linked</h3>
+        <div id="new-parents-list"></div>
     </div>
 </div>
 @endif
@@ -507,24 +555,132 @@
         }
     }
 
-    // Parent search
+    // Parent search dropdown
     const parentSearchInput = document.getElementById('parent-search');
+    const parentDropdown = document.getElementById('parent-dropdown');
+    const parentOptions = document.querySelectorAll('.parent-option');
+    const noResults = document.getElementById('no-results');
+    const linkedParentIds = new Set();
+
+    // Track already linked parents
+    @if(isset($patient))
+        @foreach($patient->parents as $parent)
+            linkedParentIds.add({{ $parent->id }});
+        @endforeach
+    @endif
+
     if (parentSearchInput) {
+        // Show dropdown on focus
+        parentSearchInput.addEventListener('focus', function() {
+            parentDropdown.classList.remove('hidden');
+            filterParents(this.value);
+        });
+
+        // Hide dropdown when clicking outside
+        document.addEventListener('click', function(e) {
+            if (!parentSearchInput.contains(e.target) && !parentDropdown.contains(e.target)) {
+                parentDropdown.classList.add('hidden');
+            }
+        });
+
+        // Filter as user types
         parentSearchInput.addEventListener('input', function(e) {
-            const searchTerm = e.target.value.toLowerCase();
-            const parentItems = document.querySelectorAll('.parent-item');
-            
-            parentItems.forEach(item => {
-                const name = item.dataset.name;
-                const email = item.dataset.email;
-                
-                if (name.includes(searchTerm) || email.includes(searchTerm)) {
-                    item.style.display = 'flex';
-                } else {
-                    item.style.display = 'none';
-                }
-            });
+            filterParents(e.target.value);
         });
     }
+
+    function filterParents(searchTerm) {
+        searchTerm = searchTerm.toLowerCase();
+        let visibleCount = 0;
+
+        parentOptions.forEach(option => {
+            const parentId = parseInt(option.dataset.id);
+            const name = option.dataset.name;
+            const email = option.dataset.email;
+
+            // Hide if already linked or doesn't match search
+            if (linkedParentIds.has(parentId)) {
+                option.style.display = 'none';
+            } else if (!searchTerm || name.includes(searchTerm) || email.includes(searchTerm)) {
+                option.style.display = 'block';
+                visibleCount++;
+            } else {
+                option.style.display = 'none';
+            }
+        });
+
+        noResults.style.display = visibleCount === 0 ? 'block' : 'none';
+    }
+
+    function selectParent(id, name, email) {
+        // Add to linked set
+        linkedParentIds.add(id);
+
+        // Add hidden input
+        const container = document.getElementById('new-parents-container');
+        const list = document.getElementById('new-parents-list');
+        
+        const parentDiv = document.createElement('div');
+        parentDiv.className = 'flex items-center justify-between rounded-lg border border-gray-200 bg-blue-50 p-3 dark:border-gray-700 dark:bg-blue-900/20';
+        parentDiv.id = `parent-${id}`;
+        parentDiv.innerHTML = `
+            <div class="flex-1">
+                <p class="font-medium text-gray-900 dark:text-white">${name}</p>
+                <p class="text-sm text-gray-500 dark:text-gray-400">${email}</p>
+            </div>
+            <input type="hidden" name="parent_user_ids[]" value="${id}">
+            <button type="button" 
+                    onclick="removeParent(this, ${id})"
+                    class="ml-3 rounded-lg bg-red-100 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50">
+                Remove
+            </button>
+        `;
+        
+        list.appendChild(parentDiv);
+        container.classList.remove('hidden');
+
+        // Clear search and hide dropdown
+        parentSearchInput.value = '';
+        parentDropdown.classList.add('hidden');
+        filterParents('');
+    }
+
+    function removeParent(button, parentId) {
+        console.log('Removing parent ID:', parentId);
+        linkedParentIds.delete(parentId);
+        const parentDiv = document.getElementById(`parent-${parentId}`);
+        console.log('Found div:', parentDiv);
+        if (parentDiv) {
+            parentDiv.remove();
+            console.log('Div removed');
+            
+            // Check remaining parent IDs in form
+            setTimeout(() => {
+                const remainingIds = Array.from(document.querySelectorAll('input[name="parent_user_ids[]"]')).map(i => i.value);
+                console.log('Remaining parent IDs in form:', remainingIds);
+            }, 100);
+        }
+
+        // Hide container if empty
+        const list = document.getElementById('new-parents-list');
+        const container = document.getElementById('new-parents-container');
+        if (list && list.children.length === 0) {
+            container.classList.add('hidden');
+        }
+
+        // Update dropdown visibility
+        if (parentSearchInput) {
+            filterParents(parentSearchInput.value);
+        }
+    }
+
+    // Debug: Log form data on submit
+    @if(isset($patient))
+    document.querySelector('form')?.addEventListener('submit', function(e) {
+        const formData = new FormData(this);
+        const parentIds = formData.getAll('parent_user_ids[]');
+        console.log('Submitting parent IDs:', parentIds);
+    });
+    @endif
 </script>
 @endpush

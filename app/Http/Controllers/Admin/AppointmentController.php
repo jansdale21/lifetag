@@ -66,8 +66,12 @@ class AppointmentController extends Controller
     {
         $patients = Patient::orderBy('first_name')->orderBy('last_name')->get();
         $parents = User::where('role', 'parent')->where('is_active', true)->orderBy('name')->get();
+        $slots = \App\Models\AppointmentSlot::where('is_active', true)
+            ->orderBy('day_of_week')
+            ->orderBy('start_time')
+            ->get();
 
-        return view('admin.appointments.create', compact('patients', 'parents'));
+        return view('admin.appointments.create', compact('patients', 'parents', 'slots'));
     }
 
     /**
@@ -78,10 +82,36 @@ class AppointmentController extends Controller
         $validated = $request->validate([
             'patient_id' => ['required', 'exists:patients,id'],
             'parent_user_id' => ['nullable', 'exists:users,id'],
-            'appointment_date' => ['required', 'date', 'after:now'],
+            'appointment_date' => ['required', 'date', 'after_or_equal:today'],
+            'appointment_slot_id' => ['required', 'exists:appointment_slots,id'],
             'reason' => ['required', 'string', 'max:500'],
             'notes' => ['nullable', 'string'],
         ]);
+
+        // Check slot capacity
+        $slot = \App\Models\AppointmentSlot::findOrFail($validated['appointment_slot_id']);
+
+        if (! $slot->is_active) {
+            return back()->withInput()->withErrors([
+                'appointment_slot_id' => 'This time slot is currently disabled.',
+            ]);
+        }
+
+        // If appointment is for today, check if slot time has passed
+        if (\Carbon\Carbon::parse($validated['appointment_date'])->isToday()) {
+            $slotEndTime = \Carbon\Carbon::parse($slot->end_time);
+            if (now()->isAfter($slotEndTime)) {
+                return back()->withInput()->withErrors([
+                    'appointment_slot_id' => 'This time slot has already passed for today. Please select a different time or date.',
+                ]);
+            }
+        }
+
+        if (! $slot->hasAvailability($validated['appointment_date'])) {
+            return back()->withInput()->withErrors([
+                'appointment_slot_id' => 'This time slot is fully booked. Please select a different time.',
+            ]);
+        }
 
         $validated['status'] = 'pending';
 
@@ -109,8 +139,12 @@ class AppointmentController extends Controller
     {
         $patients = Patient::orderBy('first_name')->orderBy('last_name')->get();
         $parents = User::where('role', 'parent')->where('is_active', true)->orderBy('name')->get();
+        $slots = \App\Models\AppointmentSlot::where('is_active', true)
+            ->orderBy('day_of_week')
+            ->orderBy('start_time')
+            ->get();
 
-        return view('admin.appointments.edit', compact('appointment', 'patients', 'parents'));
+        return view('admin.appointments.edit', compact('appointment', 'patients', 'parents', 'slots'));
     }
 
     /**
@@ -122,11 +156,38 @@ class AppointmentController extends Controller
             'patient_id' => ['required', 'exists:patients,id'],
             'parent_user_id' => ['nullable', 'exists:users,id'],
             'appointment_date' => ['required', 'date'],
-            'status' => ['required', 'in:pending,approved,completed,cancelled'],
+            'appointment_slot_id' => ['required', 'exists:appointment_slots,id'],
+            'status' => ['required', 'in:pending,confirmed,checked_in,in_consultation,completed,cancelled'],
             'reason' => ['required', 'string', 'max:500'],
             'notes' => ['nullable', 'string'],
             'cancellation_reason' => ['nullable', 'required_if:status,cancelled', 'string', 'max:500'],
         ]);
+
+        // Check slot capacity if changing date or slot
+        if ($appointment->appointment_date != $validated['appointment_date'] ||
+            $appointment->appointment_slot_id != $validated['appointment_slot_id']) {
+
+            $slot = \App\Models\AppointmentSlot::findOrFail($validated['appointment_slot_id']);
+
+            if (! $slot->is_active) {
+                return back()->withInput()->withErrors([
+                    'appointment_slot_id' => 'This time slot is currently disabled.',
+                ]);
+            }
+
+            // Check availability excluding current appointment
+            $bookedCount = \App\Models\Appointment::where('appointment_date', $validated['appointment_date'])
+                ->where('appointment_slot_id', $validated['appointment_slot_id'])
+                ->where('id', '!=', $appointment->id)
+                ->whereIn('status', ['pending', 'confirmed', 'checked_in', 'in_consultation'])
+                ->count();
+
+            if ($bookedCount >= $slot->max_capacity) {
+                return back()->withInput()->withErrors([
+                    'appointment_slot_id' => 'This time slot is fully booked. Please select a different time.',
+                ]);
+            }
+        }
 
         $appointment->update($validated);
 
@@ -153,7 +214,7 @@ class AppointmentController extends Controller
     public function updateStatus(Request $request, Appointment $appointment): RedirectResponse
     {
         $validated = $request->validate([
-            'status' => ['required', 'in:pending,approved,completed,cancelled'],
+            'status' => ['required', 'in:pending,confirmed,checked_in,in_consultation,completed,cancelled'],
             'cancellation_reason' => ['nullable', 'required_if:status,cancelled', 'string', 'max:500'],
         ]);
 
@@ -162,6 +223,24 @@ class AppointmentController extends Controller
         return redirect()
             ->back()
             ->with('success', 'Appointment status updated successfully.');
+    }
+
+    /**
+     * Approve a pending appointment.
+     */
+    public function approve(Appointment $appointment): RedirectResponse
+    {
+        if ($appointment->status !== 'pending') {
+            return redirect()
+                ->back()
+                ->with('error', 'Only pending appointments can be approved.');
+        }
+
+        $appointment->update(['status' => 'confirmed']);
+
+        return redirect()
+            ->back()
+            ->with('success', 'Appointment has been approved successfully.');
     }
 
     /**
@@ -210,5 +289,96 @@ class AppointmentController extends Controller
         return redirect()
             ->route('admin.appointments.trashed')
             ->with('success', 'Appointment permanently deleted.');
+    }
+
+    /**
+     * Cancel an appointment with reason.
+     */
+    public function cancel(Request $request, Appointment $appointment): RedirectResponse
+    {
+        $request->validate([
+            'cancellation_reason' => ['required', 'string', 'max:1000'],
+        ]);
+
+        $appointment->update([
+            'status' => 'cancelled',
+            'cancellation_reason' => $request->cancellation_reason,
+            'cancelled_by' => $request->user()->id,
+            'cancelled_at' => now(),
+        ]);
+
+        return back()->with('success', 'Appointment cancelled successfully.');
+    }
+
+    /**
+     * Bulk cancel appointments (for when doctor unavailable).
+     */
+    public function bulkCancel(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'appointment_ids' => ['required', 'array'],
+            'appointment_ids.*' => ['exists:appointments,id'],
+            'cancellation_reason' => ['required', 'string', 'max:1000'],
+        ]);
+
+        Appointment::whereIn('id', $request->appointment_ids)
+            ->where('status', '!=', 'cancelled')
+            ->update([
+                'status' => 'cancelled',
+                'cancellation_reason' => $request->cancellation_reason,
+                'cancelled_by' => $request->user()->id,
+                'cancelled_at' => now(),
+            ]);
+
+        $count = count($request->appointment_ids);
+
+        return back()->with('success', "{$count} appointment(s) cancelled successfully.");
+    }
+
+    /**
+     * Get appointments count for AJAX polling
+     */
+    public function count(Request $request)
+    {
+        $query = Appointment::query();
+
+        // Apply same filters as index
+        if ($search = $request->input('search')) {
+            $query->where(function ($q) use ($search) {
+                $q->where('reason', 'like', "%{$search}%")
+                    ->orWhere('notes', 'like', "%{$search}%")
+                    ->orWhereHas('patient', function ($q) use ($search) {
+                        $q->where('first_name', 'like', "%{$search}%")
+                            ->orWhere('last_name', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        if ($status = $request->input('status')) {
+            $query->where('status', $status);
+        }
+
+        if ($dateFrom = $request->input('date_from')) {
+            $query->whereDate('appointment_date', '>=', $dateFrom);
+        }
+
+        if ($dateTo = $request->input('date_to')) {
+            $query->whereDate('appointment_date', '<=', $dateTo);
+        }
+
+        if ($patientId = $request->input('patient_id')) {
+            $query->where('patient_id', $patientId);
+        }
+
+        return response()->json([
+            'total' => $query->count(),
+            'by_status' => [
+                'pending' => Appointment::where('status', 'pending')->count(),
+                'confirmed' => Appointment::where('status', 'confirmed')->count(),
+                'completed' => Appointment::where('status', 'completed')->count(),
+                'cancelled' => Appointment::where('status', 'cancelled')->count(),
+            ],
+            'timestamp' => now()->toIso8601String(),
+        ]);
     }
 }

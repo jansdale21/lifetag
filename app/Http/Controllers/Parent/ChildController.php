@@ -247,15 +247,51 @@ class ChildController extends Controller
             ]);
         }
 
-        // Create verified link
-        PatientParentLink::create([
-            'patient_id' => $patient->id,
-            'parent_user_id' => $user->id,
-            'verification_status' => 'verified',
-            'verification_method' => 'otp_email',
-            'linked_at' => now(),
-            'verified_at' => now(),
-        ]);
+        // Check if child is already linked to another parent
+        $existingParentLink = PatientParentLink::where('patient_id', $patient->id)
+            ->where('verification_status', 'verified')
+            ->first();
+
+        if ($existingParentLink && $existingParentLink->parent_user_id !== $user->id) {
+            Cache::forget($cacheKey);
+
+            return back()->withErrors([
+                'otp' => 'This child is already linked to another parent account. Please contact the clinic administrator or doctor for assistance.',
+            ]);
+        }
+
+        // Check if link already exists with current user
+        $existingLink = PatientParentLink::withTrashed()
+            ->where('patient_id', $patient->id)
+            ->where('parent_user_id', $user->id)
+            ->first();
+
+        if ($existingLink) {
+            if ($existingLink->trashed()) {
+                // Restore soft-deleted link
+                $existingLink->restore();
+                $existingLink->update([
+                    'verification_status' => 'verified',
+                    'verification_method' => 'otp_email',
+                    'verified_at' => now(),
+                ]);
+            } else {
+                // Link already exists and is active
+                Cache::forget($cacheKey);
+
+                return redirect()->route('parent.children.index')
+                    ->with('info', "{$patient->first_name} {$patient->last_name} is already linked to your account.");
+            }
+        } else {
+            // Create new verified link
+            PatientParentLink::create([
+                'patient_id' => $patient->id,
+                'parent_user_id' => $user->id,
+                'verification_status' => 'verified',
+                'verification_method' => 'otp_email',
+                'verified_at' => now(),
+            ]);
+        }
 
         // Clear OTP
         Cache::forget($cacheKey);

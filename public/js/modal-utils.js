@@ -13,6 +13,7 @@ class ConfirmModal {
         this.okBtn = document.getElementById('confirm-ok-btn');
         this.cancelBtn = document.getElementById('confirm-cancel-btn');
         this.currentForm = null;
+        this.currentCallback = null;
 
         this.init();
     }
@@ -30,15 +31,18 @@ class ConfirmModal {
 
         // OK button handler
         this.okBtn?.addEventListener('click', () => {
-            if (this.currentForm) {
+            if (this.currentCallback) {
+                this.currentCallback();
+            } else if (this.currentForm) {
                 this.currentForm.submit();
             }
             this.hide();
         });
     }
 
-    show(formId, title, message, color = 'yellow') {
-        this.currentForm = document.getElementById(formId);
+    show(formId, title, message, color = 'yellow', callback = null) {
+        this.currentForm = callback ? null : document.getElementById(formId);
+        this.currentCallback = callback;
         this.title.textContent = title;
         this.message.textContent = message;
 
@@ -171,9 +175,9 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // Global helper functions for easy access
-function showConfirmModal(formId, title, message, color = 'yellow') {
+function showConfirmModal(formId, title, message, color = 'yellow', callback = null) {
     if (confirmModal) {
-        confirmModal.show(formId, title, message, color);
+        confirmModal.show(formId, title, message, color, callback);
     }
 }
 

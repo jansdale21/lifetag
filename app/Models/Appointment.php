@@ -15,11 +15,14 @@ class Appointment extends Model
     protected $fillable = [
         'patient_id',
         'parent_user_id',
+        'appointment_slot_id',
         'source_visit_id',
         'appointment_date',
         'status',
         'reason',
         'cancellation_reason',
+        'cancelled_by',
+        'cancelled_at',
         'notes',
     ];
 
@@ -27,6 +30,7 @@ class Appointment extends Model
     {
         return [
             'appointment_date' => 'datetime',
+            'cancelled_at' => 'datetime',
         ];
     }
 
@@ -56,8 +60,13 @@ class Appointment extends Model
         return $this->hasMany(MedicalRecord::class);
     }
 
-    public function tickets(): HasMany
+    public function appointmentSlot(): BelongsTo
     {
-        return $this->hasMany(Ticket::class);
+        return $this->belongsTo(AppointmentSlot::class);
+    }
+
+    public function cancelledBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'cancelled_by');
     }
 }

@@ -22,10 +22,16 @@ class KioskController extends Controller
      */
     private function getSystemUserId(): int
     {
-        $userId = auth()->id() ?? \App\Models\User::first()?->id;
+        $user = auth()->user() ?? \App\Models\User::first();
+
+        if (! $user) {
+            throw new \Exception('No users found in the system. Please create a user first.');
+        }
+
+        $userId = $user->id;
 
         if (! $userId) {
-            throw new \Exception('No users found in the system. Please create a user first.');
+            throw new \Exception('User ID not found.');
         }
 
         return $userId;
@@ -72,7 +78,7 @@ class KioskController extends Controller
             'id' => $patient->id,
             'first_name' => $patient->first_name,
             'last_name' => $patient->last_name,
-            'date_of_birth' => $patient->date_of_birth?->format('M d, Y'),
+            'date_of_birth' => $patient->date_of_birth ? Carbon::parse($patient->date_of_birth)->format('M d, Y') : null,
         ];
     }
 
@@ -100,7 +106,7 @@ class KioskController extends Controller
         if (! $nfcTag || ! $nfcTag->patient_id) {
             return response()->json([
                 'success' => false,
-                'message' => 'Tag not recognized or not assigned to a patient.',
+                'message' => 'NFC tag not recognized. Please contact staff for assistance.',
             ], 404);
         }
 
@@ -124,6 +130,91 @@ class KioskController extends Controller
     }
 
     /**
+     * Display patient queue dashboard for doctors
+     */
+    public function queue(): View
+    {
+        // Get current slot
+        $currentSlot = \App\Models\AppointmentSlot::getCurrentSlot();
+
+        // Get all appointments checked in today
+        $checkedInAppointments = Appointment::with(['patient', 'appointmentSlot'])
+            ->whereDate('appointment_date', today())
+            ->where('status', 'checked_in')
+            ->orderBy('appointment_date')
+            ->get();
+
+        // Get walk-in visits checked in today
+        $walkInVisits = Visit::with('patient')
+            ->whereDate('visit_date', today())
+            ->where('status', 'checked_in')
+            ->whereNull('appointment_id')
+            ->orderBy('check_in_time')
+            ->get();
+
+        // Get in-progress visits (currently being seen by doctor)
+        $inProgressVisits = Visit::with('patient')
+            ->whereDate('visit_date', today())
+            ->where('status', 'in_consultation')
+            ->orderBy('updated_at', 'desc')
+            ->get();
+
+        // Get all slots for today with their capacity
+        $todaySlots = \App\Models\AppointmentSlot::forDay(strtolower(today()->format('l')));
+
+        $slotsWithCapacity = $todaySlots->map(function ($slot) {
+            $booked = $slot->getBookedCount(today());
+            $available = $slot->getAvailableCapacity(today());
+
+            return [
+                'slot' => $slot,
+                'booked' => $booked,
+                'available' => $available,
+                'percentage' => $slot->max_capacity > 0 ? round(($booked / $slot->max_capacity) * 100) : 0,
+                'is_full' => $available <= 0,
+            ];
+        });
+
+        // Check if current slot is full
+        $currentSlotFull = false;
+        if ($currentSlot) {
+            $currentSlotAvailable = $currentSlot->getAvailableCapacity(today());
+            $currentSlotFull = $currentSlotAvailable <= 0;
+        }
+
+        // Get available slots (not full) for today
+        $availableSlots = $slotsWithCapacity->filter(function ($slotData) {
+            return ! $slotData['is_full'] && $slotData['available'] > 0;
+        });
+
+        return view('admin.kiosk.queue', compact(
+            'currentSlot',
+            'checkedInAppointments',
+            'walkInVisits',
+            'inProgressVisits',
+            'slotsWithCapacity',
+            'currentSlotFull',
+            'availableSlots'
+        ));
+    }
+
+    public function finishedConsultations(Request $request): View
+    {
+        // Get date range from request, default to today
+        $startDate = $request->input('start_date', today()->toDateString());
+        $endDate = $request->input('end_date', today()->toDateString());
+
+        // Get completed visits for the date range
+        $finishedVisits = Visit::with(['patient', 'appointment.appointmentSlot', 'vitalSigns', 'growthRecords'])
+            ->whereBetween('visit_date', [$startDate, $endDate])
+            ->where('status', 'completed')
+            ->orderBy('updated_at', 'desc')
+            ->get();
+
+        return view('admin.kiosk.finished', compact('finishedVisits', 'startDate', 'endDate'));
+    }
+
+    /**
      * Handle check-in via NFC tag scan
      */
     public function checkIn(Request $request): JsonResponse
@@ -141,33 +232,90 @@ class KioskController extends Controller
             $patient = $nfcTag->patient;
             $systemUserId = $this->getSystemUserId();
 
-            // Check for appointment today (including pending ones)
-            $appointment = Appointment::where('patient_id', $patient->id)
-                ->whereDate('appointment_date', today())
-                ->whereIn('status', ['pending', 'scheduled', 'confirmed'])
+            // Check if patient already checked in today
+            $existingVisit = Visit::where('patient_id', $patient->id)
+                ->whereDate('visit_date', today())
+                ->where('status', 'checked_in')
                 ->first();
 
-            // Auto-confirm pending appointments on scan
-            if ($appointment && $appointment->status === 'pending') {
-                $appointment->update([
-                    'status' => 'confirmed',
-                    'notes' => ($appointment->notes ? $appointment->notes."\n\n" : '').
-                              'Auto-confirmed via NFC scan at '.now()->format('M d, Y g:i A'),
-                ]);
+            if ($existingVisit) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "{$patient->full_name} is already checked in today at {$existingVisit->check_in_time->format('g:i A')}.",
+                    'patient' => $this->formatPatientData($patient),
+                ], 400);
             }
 
-            // Create visit record
+            // Get current time slot
+            $currentSlot = \App\Models\AppointmentSlot::getCurrentSlot();
+
+            if (! $currentSlot) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Clinic is currently closed. No available time slots.',
+                ], 403);
+            }
+
+            // Check for CONFIRMED appointment for the CURRENT time slot only
+            $appointment = Appointment::where('patient_id', $patient->id)
+                ->whereDate('appointment_date', today())
+                ->where('status', 'confirmed')
+                ->where('appointment_slot_id', $currentSlot->id)
+                ->first();
+
+            // If no confirmed appointment for current slot, check current slot capacity for walk-ins
+            if (! $appointment) {
+                $availableCapacity = $currentSlot->getAvailableCapacity(today());
+
+                if ($availableCapacity <= 0) {
+                    // Get all slots for today with their capacity
+                    $todaySlots = \App\Models\AppointmentSlot::forDay(strtolower(today()->format('l')));
+                    $availableSlots = [];
+
+                    foreach ($todaySlots as $slot) {
+                        $slotAvailable = $slot->getAvailableCapacity(today());
+                        if ($slotAvailable > 0) {
+                            $availableSlots[] = [
+                                'time_range' => $slot->time_range,
+                                'available' => $slotAvailable,
+                                'max_capacity' => $slot->max_capacity,
+                            ];
+                        }
+                    }
+
+                    $message = "Current time slot ({$currentSlot->time_range}) is full. Please wait for the next slot or make an appointment.";
+
+                    if (count($availableSlots) > 0) {
+                        $message .= "\n\nAvailable time slots for today:\n";
+                        foreach ($availableSlots as $slot) {
+                            $message .= "• {$slot['time_range']}: {$slot['available']}/{$slot['max_capacity']} slots available\n";
+                        }
+                    } else {
+                        $message .= "\n\nAll time slots for today are full. Please schedule an appointment for another day.";
+                    }
+
+                    return response()->json([
+                        'success' => false,
+                        'message' => $message,
+                        'current_slot' => $currentSlot->time_range,
+                        'capacity' => "{$currentSlot->getBookedCount(today())}/{$currentSlot->max_capacity}",
+                        'available_slots' => $availableSlots,
+                    ], 403);
+                }
+            }
+
+            // Create visit record (status: checked_in, not completed!)
             $visit = $this->createVisit(
                 $patient->id,
                 $appointment?->id,
-                $appointment ? 'scheduled' : 'walk-in',
+                $appointment ? 'checkup' : 'checkup',
                 $systemUserId
             );
 
-            // Update appointment if exists
+            // Update appointment status to checked_in (not completed!)
             if ($appointment) {
                 $appointment->update([
-                    'status' => 'completed',
+                    'status' => 'checked_in',
                     'notes' => ($appointment->notes ? $appointment->notes."\n\n" : '').
                               'Patient checked in via kiosk at '.now()->format('g:i A'),
                 ]);
@@ -214,12 +362,13 @@ class KioskController extends Controller
     }
 
     /**
-     * Handle walk-in check-in (no tag)
+     * Handle walk-in check-in (existing patient or new patient without tag)
      */
     public function walkIn(Request $request): JsonResponse
     {
         $request->validate([
-            'name' => ['required', 'string', 'max:255'],
+            'patient_id' => ['nullable', 'exists:patients,id'],
+            'name' => ['required_without:patient_id', 'string', 'max:255'],
             'contact_number' => ['nullable', 'string', 'max:20'],
             'purpose' => ['nullable', 'string'],
         ]);
@@ -227,39 +376,81 @@ class KioskController extends Controller
         try {
             $systemUserId = $this->getSystemUserId();
 
-            // Parse name into first and last name
-            $nameParts = explode(' ', trim($request->name), 2);
+            // FLOW 2: NFC Check-In (Walk-In, No Appointment)
+            // Check current slot capacity FIRST before allowing walk-in
+            $currentSlot = \App\Models\AppointmentSlot::getCurrentSlot();
 
-            $patient = Patient::create([
-                'first_name' => $nameParts[0],
-                'last_name' => $nameParts[1] ?? '',
-                'date_of_birth' => now()->subYears(25), // Default age, can be updated later
-                'contact_number' => $request->contact_number,
-                'medical_notes' => $request->purpose ? 'Walk-in on '.now()->format('M d, Y g:i A')."\nPurpose: ".$request->purpose : null,
-                'verification_status' => 'pending',
-                'created_via_appointment' => false,
-            ]);
+            if (! $currentSlot) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Clinic is currently closed. No available time slots.',
+                ], 403);
+            }
 
-            // Create visit
+            $availableCapacity = $currentSlot->getAvailableCapacity(today());
+
+            if ($availableCapacity <= 0) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Current time slot ({$currentSlot->time_range}) is full ({$currentSlot->getBookedCount(today())}/{$currentSlot->max_capacity} patients). Please wait for the next slot.",
+                    'current_slot' => $currentSlot->time_range,
+                    'capacity_full' => true,
+                ], 403);
+            }
+
+            // Get or create patient
+            if ($request->patient_id) {
+                // Existing patient (from search)
+                $patient = Patient::findOrFail($request->patient_id);
+
+                // Check if patient already checked in today
+                $existingVisit = Visit::where('patient_id', $patient->id)
+                    ->whereDate('visit_date', today())
+                    ->where('status', 'checked_in')
+                    ->first();
+
+                if ($existingVisit) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => "Patient {$patient->full_name} has already checked in today at {$existingVisit->check_in_time->format('g:i A')}.",
+                    ], 400);
+                }
+            } else {
+                // New patient (from walk-in form)
+                $nameParts = explode(' ', trim($request->name), 2);
+
+                $patient = Patient::create([
+                    'first_name' => $nameParts[0],
+                    'last_name' => $nameParts[1] ?? '',
+                    'date_of_birth' => now()->subYears(25), // Default age, can be updated later
+                    'contact_number' => $request->contact_number,
+                    'medical_notes' => $request->purpose ? 'Walk-in on '.now()->format('M d, Y g:i A')."\nPurpose: ".$request->purpose : null,
+                    'verification_status' => 'pending',
+                    'created_via_appointment' => false,
+                ]);
+            }
+
+            // Create minimal visit record (status: checked_in)
             $visit = $this->createVisit(
                 $patient->id,
                 null,
-                'walk-in',
+                'checkup',
                 $systemUserId,
                 $request->purpose
             );
 
-            // Log activity
+            // Patient added to queue as walk-in
             $this->logKioskActivity(
                 $systemUserId,
-                'kiosk_walkin_patient_created',
-                Patient::class,
-                $patient->id,
-                "Walk-in patient {$request->name} registered via kiosk",
+                'kiosk_walkin',
+                Visit::class,
+                $visit->id,
+                "Walk-in patient {$patient->full_name} checked in via kiosk",
                 [
-                    'name' => $request->name,
+                    'patient_name' => $patient->full_name,
                     'contact_number' => $request->contact_number,
-                    'visit_id' => $visit->id,
+                    'current_slot' => $currentSlot->time_range,
+                    'slot_capacity' => "{$currentSlot->getBookedCount(today())}/{$currentSlot->max_capacity}",
                 ]
             );
 
@@ -274,11 +465,18 @@ class KioskController extends Controller
                 ],
                 'visit' => $this->formatVisitData($visit),
                 'appointment' => null,
+                'message' => "Checked in successfully. Current slot: {$currentSlot->time_range}",
             ]);
         } catch (\Exception $e) {
+            Log::error('Walk-in check-in error: '.$e->getMessage(), [
+                'request' => $request->all(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
             return response()->json([
                 'success' => false,
                 'message' => 'An error occurred during walk-in check-in.',
+                'error' => config('app.debug') ? $e->getMessage() : null,
             ], 500);
         }
     }
@@ -373,8 +571,8 @@ class KioskController extends Controller
             'patient' => [
                 'id' => $patient->id,
                 'name' => $patient->first_name.' '.$patient->last_name,
-                'date_of_birth' => $patient->date_of_birth->format('M d, Y'),
-                'age' => $patient->date_of_birth->age,
+                'date_of_birth' => Carbon::parse($patient->date_of_birth)->format('M d, Y'),
+                'age' => Carbon::parse($patient->date_of_birth)->age,
                 'gender' => ucfirst($patient->gender),
                 'contact_number' => $patient->contact_number,
                 'address' => implode(', ', array_filter([
@@ -409,7 +607,7 @@ class KioskController extends Controller
             $visit = $this->createVisit(
                 $request->patient_id,
                 null,
-                'walk-in',
+                'checkup',
                 $request->user()->id,
                 $request->notes
             );
@@ -510,5 +708,35 @@ class KioskController extends Controller
             ->get();
 
         return response()->json($visits);
+    }
+
+    /**
+     * Get queue counts for AJAX polling
+     */
+    public function queueCount(): JsonResponse
+    {
+        $checkedIn = Appointment::whereDate('appointment_date', today())
+            ->where('status', 'checked_in')
+            ->count();
+
+        $walkIns = Visit::whereDate('visit_date', today())
+            ->where('status', 'checked_in')
+            ->whereNull('appointment_id')
+            ->count();
+
+        $inProgress = Visit::whereDate('visit_date', today())
+            ->where('status', 'in_consultation')
+            ->count();
+
+        $totalQueue = $checkedIn + $walkIns;
+
+        return response()->json([
+            'count' => $totalQueue,
+            'checked_in_appointments' => $checkedIn,
+            'walk_ins' => $walkIns,
+            'in_progress' => $inProgress,
+            'total_queue' => $totalQueue,
+            'timestamp' => now()->toIso8601String(),
+        ]);
     }
 }

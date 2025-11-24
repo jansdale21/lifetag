@@ -18,8 +18,7 @@ This document describes the database schema for the LifeTag Medical Records Syst
 5. [NFC Tags](#nfc-tags)
 6. [Notifications](#notifications)
 7. [Audit Logs](#audit-logs)
-8. [Support Tickets](#support-tickets)
-9. [Relationships](#relationships)
+8. [Relationships](#relationships)
 
 ---
 
@@ -380,61 +379,6 @@ This document describes the database schema for the LifeTag Medical Records Syst
 
 ---
 
-## Support Tickets
-
-### `tickets`
-**Purpose:** Manage support tickets
-
-| Column | Type | Attributes | Description |
-|--------|------|------------|-------------|
-| id | bigint unsigned | PK, AI | Primary key |
-| user_id | bigint unsigned | NOT NULL, FK | User who created |
-| appointment_id | bigint unsigned | NULLABLE, FK | Related appointment |
-| title | varchar(255) | NOT NULL | Ticket title |
-| description | text | NOT NULL | Ticket description |
-| status | enum | DEFAULT 'open' | 'open', 'in_progress', 'resolved', 'closed' |
-| priority | enum | DEFAULT 'medium' | 'low', 'medium', 'high', 'urgent' |
-| assigned_to | bigint unsigned | NULLABLE, FK | Assigned admin |
-| resolved_at | timestamp | NULLABLE | Resolution timestamp |
-| created_at | timestamp | | |
-| updated_at | timestamp | | |
-
-**Indexes:**
-- PRIMARY KEY (id)
-- INDEX (user_id)
-- INDEX (appointment_id)
-- INDEX (status)
-- INDEX (priority)
-- INDEX (assigned_to)
-- FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-- FOREIGN KEY (appointment_id) REFERENCES appointments(id) ON DELETE SET NULL
-- FOREIGN KEY (assigned_to) REFERENCES users(id) ON DELETE SET NULL
-
----
-
-### `ticket_replies`
-**Purpose:** Store ticket conversation replies
-
-| Column | Type | Attributes | Description |
-|--------|------|------------|-------------|
-| id | bigint unsigned | PK, AI | Primary key |
-| ticket_id | bigint unsigned | NOT NULL, FK | Ticket reference |
-| user_id | bigint unsigned | NOT NULL, FK | Reply author |
-| message | text | NOT NULL | Reply message |
-| is_internal | boolean | DEFAULT 0 | Internal note flag |
-| created_at | timestamp | | |
-| updated_at | timestamp | | |
-
-**Indexes:**
-- PRIMARY KEY (id)
-- INDEX (ticket_id)
-- INDEX (user_id)
-- INDEX (created_at)
-- FOREIGN KEY (ticket_id) REFERENCES tickets(id) ON DELETE CASCADE
-- FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-
----
-
 ## System Tables
 
 ### `cache`
@@ -513,8 +457,6 @@ This document describes the database schema for the LifeTag Medical Records Syst
 - **User** → **Patient** (many-to-many via patient_parent_links)
 - **User** → **Appointment** (one-to-many, parent who requested)
 - **User** → **Notification** (one-to-many)
-- **User** → **Ticket** (one-to-many)
-- **User** → **Ticket** (one-to-many, assigned tickets)
 - **User** → **AuditLog** (one-to-many)
 
 ### Patient Relationships
@@ -533,13 +475,6 @@ This document describes the database schema for the LifeTag Medical Records Syst
 - **Appointment** → **Vaccination** (one-to-many)
 - **Appointment** → **Prescription** (one-to-many)
 - **Appointment** → **Diagnosis** (one-to-many)
-- **Appointment** → **Ticket** (one-to-many)
-
-### Ticket Relationships
-- **Ticket** → **User** (many-to-one, creator)
-- **Ticket** → **User** (many-to-one, assigned admin)
-- **Ticket** → **Appointment** (many-to-one)
-- **Ticket** → **TicketReply** (one-to-many)
 
 ---
 
@@ -575,11 +510,9 @@ When a patient is deleted:
 - **Record Type:** consultation, other
 - **Diagnosis Severity:** mild, moderate, severe
 - **Diagnosis Status:** active, resolved, chronic
-- **Ticket Status:** open, in_progress, resolved, closed
-- **Ticket Priority:** low, medium, high, urgent
 
 ---
 
-**Last Updated:** October 31, 2025  
-**Schema Version:** 1.0  
-**Total Tables:** 21
+**Last Updated:** November 20, 2025  
+**Schema Version:** 1.1  
+**Total Tables:** 19

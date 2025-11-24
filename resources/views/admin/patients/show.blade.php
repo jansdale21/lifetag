@@ -78,6 +78,32 @@
         </div>
     </div>
 
+    <!-- Resume Consultation Alert (if redirected from queue) -->
+    @if(session('resumeVisit'))
+        <div class="bg-gradient-to-r from-green-600 to-green-700 dark:from-green-700 dark:to-green-800 rounded-lg shadow-lg p-6 text-white">
+            <div class="flex flex-col md:flex-row items-center justify-between gap-4">
+                <div class="flex items-start gap-4">
+                    <div class="flex-shrink-0">
+                        <svg class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <h2 class="text-2xl font-bold">Consultation In Progress</h2>
+                        <p class="mt-1 text-green-100">Review the patient's medical history below before continuing with the consultation.</p>
+                    </div>
+                </div>
+                <a href="{{ route('admin.visits.quick-edit', session('resumeVisit')) }}" class="px-6 py-3 bg-white text-green-600 hover:bg-green-50 font-semibold rounded-lg transition-colors shadow-md whitespace-nowrap flex items-center">
+                    <svg class="h-6 w-6 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    Resume Consultation
+                </a>
+            </div>
+        </div>
+    @endif
+
     <!-- Main Action: Record Visit -->
     <div class="bg-gradient-to-r from-blue-600 to-blue-700 dark:from-blue-700 dark:to-blue-800 rounded-lg shadow-lg p-6 text-white">
         <div class="flex flex-col md:flex-row items-center justify-between gap-4">
@@ -98,12 +124,20 @@
         <!-- Main Content: Visit History -->
         <div class="lg:col-span-2 space-y-4">
             <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-                <h2 class="text-xl font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
-                    <svg class="h-6 w-6 mr-2 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                    </svg>
-                    Visit History
-                </h2>
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="text-xl font-semibold text-gray-900 dark:text-white flex items-center">
+                        <svg class="h-6 w-6 mr-2 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                        Visit History
+                    </h2>
+                    <a href="{{ route('admin.visits.trashed') }}" class="flex items-center gap-1 text-sm text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200">
+                        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                        Trash
+                    </a>
+                </div>
 
                 @if($patient->visits->count() > 0)
                     <div class="space-y-4">
@@ -184,9 +218,18 @@
                                         @endif
                                     </div>
                                     
-                                    <a href="{{ route('admin.patients.visits.show', [$patient, $visit]) }}" class="ml-4 text-blue-600 hover:text-blue-700 dark:text-blue-400 text-sm font-medium whitespace-nowrap">
-                                        View →
-                                    </a>
+                                    <div class="ml-4 flex gap-2 items-center">
+                                        <a href="{{ route('admin.patients.visits.show', [$patient, $visit]) }}" class="text-blue-600 hover:text-blue-700 dark:text-blue-400 text-sm font-medium whitespace-nowrap">
+                                            View →
+                                        </a>
+                                        <button type="button" 
+                                                onclick="openDeleteModal({{ $visit->id }}, '{{ $visit->visit_date->format('M d, Y') }}')"
+                                                class="text-red-600 hover:text-red-700 dark:text-red-400 text-sm font-medium">
+                                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                            </svg>
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         @endforeach
@@ -439,4 +482,62 @@
         </div>
     </div>
 </div>
+
+<!-- Delete Visit Modal -->
+<div id="deleteModal" class="hidden fixed inset-0 bg-gray-900/50 dark:bg-gray-900/80 z-50 flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-md w-full">
+        <div class="p-6">
+            <div class="flex items-center justify-center w-12 h-12 mx-auto bg-red-100 dark:bg-red-900/30 rounded-full mb-4">
+                <svg class="h-6 w-6 text-red-600 dark:text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                </svg>
+            </div>
+            <h3 class="text-lg font-semibold text-gray-900 dark:text-white text-center mb-2">Delete Visit Record</h3>
+            <p class="text-sm text-gray-600 dark:text-gray-400 text-center mb-6">
+                Are you sure you want to delete the visit record from <span id="deleteDate" class="font-semibold"></span>? This action cannot be undone.
+            </p>
+            <form id="deleteForm" method="POST">
+                @csrf
+                @method('DELETE')
+                <div class="flex gap-3">
+                    <button type="button" 
+                            onclick="closeDeleteModal()"
+                            class="flex-1 px-4 py-2 bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-900 dark:text-white font-medium rounded-lg transition-colors">
+                        Cancel
+                    </button>
+                    <button type="submit" 
+                            class="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg transition-colors">
+                        Delete
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+function openDeleteModal(visitId, visitDate) {
+    document.getElementById('deleteDate').textContent = visitDate;
+    document.getElementById('deleteForm').action = `/admin/patients/{{ $patient->id }}/visits/${visitId}`;
+    document.getElementById('deleteModal').classList.remove('hidden');
+}
+
+function closeDeleteModal() {
+    document.getElementById('deleteModal').classList.add('hidden');
+}
+
+// Close modal on escape key
+document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+        closeDeleteModal();
+    }
+});
+
+// Close modal when clicking outside
+document.getElementById('deleteModal')?.addEventListener('click', function(e) {
+    if (e.target === this) {
+        closeDeleteModal();
+    }
+});
+</script>
 @endsection

@@ -54,27 +54,25 @@
             <!-- Time Slot Fields -->
             <div id="timeSlotFields" class="{{ old('type', $unavailableDate->type) === 'time_slot' ? '' : 'hidden' }} space-y-6 mb-6">
                 <div>
-                    <label for="start_time" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                        Start Time <span class="text-red-500">*</span>
+                    <label for="appointment_slot_id" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                        Select Time Slot to Block <span class="text-red-500">*</span>
                     </label>
-                    <input type="time" name="start_time" id="start_time" 
-                        value="{{ old('start_time', $unavailableDate->start_time) }}"
-                        class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:bg-gray-700 dark:text-white @error('start_time') border-red-500 @enderror">
-                    @error('start_time')
+                    <div id="selectedDayLabel" class="mb-2 text-sm font-medium text-blue-600 dark:text-blue-400 hidden"></div>
+                    <select name="appointment_slot_id" id="appointment_slot_id"
+                        class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:bg-gray-700 dark:text-white @error('appointment_slot_id') border-red-500 @enderror">
+                        <option value="">Select a time slot</option>
+                        @foreach($slots as $slot)
+                            <option value="{{ $slot->id }}" data-day="{{ strtolower($slot->day_of_week) }}" data-day-display="{{ ucfirst($slot->day_of_week) }}"
+                                {{ old('appointment_slot_id', $unavailableDate->appointment_slot_id) == $slot->id ? 'selected' : '' }}>
+                                {{ \Carbon\Carbon::parse($slot->start_time)->format('g:i A') }} - 
+                                {{ \Carbon\Carbon::parse($slot->end_time)->format('g:i A') }}
+                            </option>
+                        @endforeach
+                    </select>
+                    @error('appointment_slot_id')
                         <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p>
                     @enderror
-                </div>
-
-                <div>
-                    <label for="end_time" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                        End Time <span class="text-red-500">*</span>
-                    </label>
-                    <input type="time" name="end_time" id="end_time" 
-                        value="{{ old('end_time', $unavailableDate->end_time) }}"
-                        class="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:bg-gray-700 dark:text-white @error('end_time') border-red-500 @enderror">
-                    @error('end_time')
-                        <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p>
-                    @enderror
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">This will block the selected time slot for the chosen date</p>
                 </div>
             </div>
 
@@ -124,26 +122,78 @@
 document.addEventListener('DOMContentLoaded', function() {
     const typeSelect = document.getElementById('type');
     const timeSlotFields = document.getElementById('timeSlotFields');
-    const startTimeInput = document.getElementById('start_time');
-    const endTimeInput = document.getElementById('end_time');
+    const dateInput = document.getElementById('unavailable_date');
+    const slotSelect = document.getElementById('appointment_slot_id');
+    const dayLabel = document.getElementById('selectedDayLabel');
+    const allSlotOptions = Array.from(slotSelect.options);
+    
+    function filterSlotsByDate() {
+        if (!dateInput.value) {
+            dayLabel.classList.add('hidden');
+            return;
+        }
+        
+        // Get day of week from selected date
+        const selectedDate = new Date(dateInput.value + 'T00:00:00');
+        const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+        const selectedDay = dayNames[selectedDate.getDay()];
+        const displayDay = selectedDay.charAt(0).toUpperCase() + selectedDay.slice(1);
+        
+        // Show day label
+        dayLabel.textContent = 'Time slots for ' + displayDay + ':';
+        dayLabel.classList.remove('hidden');
+        
+        // Get currently selected value
+        const currentValue = slotSelect.value;
+        
+        // Clear and rebuild options
+        slotSelect.innerHTML = '<option value="">Select a time slot</option>';
+        
+        let hasMatchingSlots = false;
+        allSlotOptions.forEach(option => {
+            if (option.value && option.dataset.day === selectedDay) {
+                const newOption = option.cloneNode(true);
+                slotSelect.appendChild(newOption);
+                hasMatchingSlots = true;
+            }
+        });
+        
+        // Restore selection if it matches the day
+        if (currentValue) {
+            const matchingOption = Array.from(slotSelect.options).find(opt => opt.value === currentValue);
+            if (matchingOption) {
+                slotSelect.value = currentValue;
+            }
+        }
+        
+        // Show message if no slots available
+        if (!hasMatchingSlots) {
+            const noSlotsOption = document.createElement('option');
+            noSlotsOption.disabled = true;
+            noSlotsOption.textContent = 'No time slots available for ' + displayDay;
+            slotSelect.appendChild(noSlotsOption);
+        }
+    }
     
     typeSelect.addEventListener('change', function() {
         if (this.value === 'time_slot') {
             timeSlotFields.classList.remove('hidden');
-            startTimeInput.required = true;
-            endTimeInput.required = true;
+            filterSlotsByDate();
         } else {
             timeSlotFields.classList.add('hidden');
-            startTimeInput.required = false;
-            endTimeInput.required = false;
-            startTimeInput.value = '';
-            endTimeInput.value = '';
+        }
+    });
+    
+    // Filter slots when date changes
+    dateInput.addEventListener('change', function() {
+        if (typeSelect.value === 'time_slot') {
+            filterSlotsByDate();
         }
     });
     
     // Trigger on page load if type is already selected
     if (typeSelect.value === 'time_slot') {
-        typeSelect.dispatchEvent(new Event('change'));
+        filterSlotsByDate();
     }
 });
 </script>

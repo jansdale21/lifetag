@@ -384,7 +384,7 @@
             showState('loading');
             
             try {
-                const response = await fetch('{{ route('admin.nfc-scan.walk-in') }}', {
+                const response = await fetch('{{ route('kiosk.walk-in') }}', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -416,7 +416,7 @@
             showState('loading');
 
             try {
-                const response = await fetch('{{ route('admin.kiosk.walk-in') }}', {
+                const response = await fetch('{{ route('kiosk.walk-in') }}', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -456,7 +456,7 @@
             showState('loading');
             
             try {
-                const response = await fetch('{{ route('admin.nfc-scan.process') }}', {
+                const response = await fetch('{{ route('kiosk.check-in') }}', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -468,9 +468,7 @@
                 const data = await response.json();
 
                 if (data.success) {
-                    currentPatient = data.patient;
-                    displayPatient(data.patient, data.appointments);
-                    addToRecentScans(data.patient);
+                    showSuccess('Checked In Successfully', `${data.patient.first_name} ${data.patient.last_name} has been checked in.`);
                 } else {
                     showError(data.message);
                 }
@@ -503,111 +501,9 @@
             }
         }
 
-        // Display patient information
-        function displayPatient(patient, appointments) {
-            // Set patient details
-            document.getElementById('patient-name').textContent = patient.name;
-            document.getElementById('patient-dob').textContent = patient.date_of_birth;
-            document.getElementById('patient-age').textContent = patient.age + ' years';
-            document.getElementById('patient-gender').textContent = patient.gender;
-            document.getElementById('patient-contact').textContent = patient.contact_number;
-            
-            // Set initials
-            const names = patient.name.split(' ');
-            const initials = names.map(n => n[0]).join('');
-            document.getElementById('patient-initials').textContent = initials;
 
-            // Display appointments
-            const appointmentsList = document.getElementById('appointments-list');
-            if (appointments && appointments.length > 0) {
-                appointmentsList.innerHTML = appointments.map(apt => `
-                    <div class="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-700 rounded-xl" data-appointment-id="${apt.id}">
-                        <div>
-                            <p class="font-semibold text-gray-900 dark:text-white">${apt.time}</p>
-                            <p class="text-sm text-gray-600 dark:text-gray-400">${apt.reason || 'No reason specified'}</p>
-                        </div>
-                        <span class="px-3 py-1 rounded-full text-xs font-semibold ${getStatusColor(apt.status)}">
-                            ${apt.status}
-                        </span>
-                    </div>
-                `).join('');
-                
-                // Store first appointment for check-in
-                selectedAppointment = appointments[0];
-                document.getElementById('check-in-btn').classList.remove('hidden');
-            } else {
-                appointmentsList.innerHTML = `
-                    <div class="text-center py-6 text-gray-500 dark:text-gray-400">
-                        No appointments scheduled for today
-                    </div>
-                `;
-                selectedAppointment = null;
-                document.getElementById('check-in-btn').classList.add('hidden');
-            }
 
-            showState('patient');
-        }
 
-        // Handle check-in
-        async function handleCheckIn() {
-            if (!currentPatient || !selectedAppointment) return;
-
-            showState('loading');
-
-            try {
-                const response = await fetch('{{ route('admin.nfc-scan.check-in') }}', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
-                    },
-                    body: JSON.stringify({
-                        patient_id: currentPatient.id,
-                        appointment_id: selectedAppointment.id
-                    })
-                });
-
-                const data = await response.json();
-
-                if (data.success) {
-                    showSuccess('Checked In Successfully', `${currentPatient.name} has been checked in for their ${selectedAppointment.time} appointment.`);
-                } else {
-                    showError(data.message);
-                }
-            } catch (error) {
-                showError('Failed to check in. Please try again.');
-            }
-        }
-
-        // Handle walk-in
-        async function handleWalkIn() {
-            if (!currentPatient) return;
-
-            showState('loading');
-
-            try {
-                const response = await fetch('{{ route('admin.nfc-scan.walk-in') }}', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
-                    },
-                    body: JSON.stringify({
-                        patient_id: currentPatient.id
-                    })
-                });
-
-                const data = await response.json();
-
-                if (data.success) {
-                    showSuccess('Walk-In Logged', `${currentPatient.name} has been logged as a walk-in patient.`);
-                } else {
-                    showError(data.message);
-                }
-            } catch (error) {
-                showError('Failed to log walk-in. Please try again.');
-            }
-        }
 
         // Show success
         function showSuccess(title, message) {
@@ -653,7 +549,7 @@
 
         // Manual entry
         function showManualEntry() {
-            window.location.href = '{{ route('admin.nfc-scan.index') }}';
+            showState('walkin');
         }
     </script>
 

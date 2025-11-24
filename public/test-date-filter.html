@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Date Filter Test</title>
+</head>
+<body>
+    <h1>Date Filter Test</h1>
+    <input type="date" id="testDate" value="2025-11-22">
+    <button onclick="testDate()">Test Date</button>
+    <div id="output"></div>
+
+    <script>
+        function testDate() {
+            const date = document.getElementById('testDate').value;
+            const dateObj = new Date(date + 'T00:00:00');
+            const dayOfWeek = dateObj.toLocaleDateString('en-US', { weekday: 'long' }).toLowerCase();
+            
+            const output = `
+                Selected date: ${date}<br>
+                Date object: ${dateObj.toString()}<br>
+                Day of week: ${dayOfWeek}<br>
+                <br>
+                Test slots:<br>
+            `;
+            
+            // Simulate database slots
+            const testSlots = [
+                { id: 1, day_of_week: 'monday', start_time: '09:00', is_active: 1 },
+                { id: 2, day_of_week: 'tuesday', start_time: '10:00', is_active: 1 },
+                { id: 26, day_of_week: 'saturday', start_time: '09:00', is_active: 1 },
+                { id: 27, day_of_week: 'saturday', start_time: '13:00', is_active: 1 },
+                { id: 28, day_of_week: 'saturday', start_time: '14:00', is_active: 1 },
+                { id: 30, day_of_week: 'sunday', start_time: '09:00', is_active: 1 }
+            ];
+            
+            const filtered = testSlots.filter(slot => slot.day_of_week.toLowerCase() === dayOfWeek && slot.is_active);
+            
+            document.getElementById('output').innerHTML = output + 
+                `Filtered slots: ${JSON.stringify(filtered, null, 2)}`;
+        }
+        
+        // Auto-run on load
+        window.onload = testDate;
+    </script>
+</body>
+</html>

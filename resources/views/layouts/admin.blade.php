@@ -17,7 +17,7 @@
     <link href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600,700" rel="stylesheet" />
 
     <!-- Vite Assets -->
-    @vite(['resources/css/app.css', 'resources/js/theme-toggle.js', 'resources/js/mobile-menu.js', 'resources/js/mobile-search.js'])
+    @vite(['resources/css/app.css', 'resources/js/theme-toggle.js', 'resources/js/mobile-menu.js', 'resources/js/mobile-search.js', 'resources/js/dropdown.js'])
 </head>
 <body class="font-sans antialiased bg-gradient-to-br from-gray-50 via-blue-50/30 to-purple-50/30 dark:from-gray-950 dark:via-blue-950/20 dark:to-purple-950/20 page-enter">
     <!-- Mobile Sidebar Overlay -->
@@ -49,7 +49,7 @@
 
         <!-- Page Content -->
         <main class="overflow-x-hidden overflow-y-auto bg-transparent">
-            <div class="container mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
                 @yield('content')
             </div>
         </main>
@@ -61,6 +61,30 @@
     
     <!-- Modal Scripts -->
     <script src="{{ asset('js/modal-utils.js') }}"></script>
+    
+    <!-- Queue Count Polling -->
+    <script>
+    function updateQueueCount() {
+        fetch('{{ route('admin.kiosk.queue.count') }}')
+            .then(response => response.json())
+            .then(data => {
+                const badge = document.getElementById('queue-count-badge');
+                if (badge) {
+                    const totalCount = data.checked_in_appointments + data.walk_in_visits;
+                    badge.textContent = totalCount;
+                    if (totalCount > 0) {
+                        badge.classList.remove('hidden');
+                    } else {
+                        badge.classList.add('hidden');
+                    }
+                }
+            })
+            .catch(error => console.error('Error updating queue count:', error));
+    }
+    
+    // Update queue count every 5 seconds
+    setInterval(updateQueueCount, 5000);
+    </script>
     
     @stack('scripts')
 </body>

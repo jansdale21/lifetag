@@ -166,6 +166,7 @@
                 <thead class="bg-gray-50 dark:bg-gray-900">
                     <tr>
                         <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Item</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Supplier</th>
                         <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Type</th>
                         <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Stock</th>
                         <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">Batch/Expiry</th>
@@ -190,6 +191,20 @@
                                     <div class="text-xs text-gray-400 dark:text-gray-500">
                                         Generic: {{ $item->generic_name }}
                                     </div>
+                                @endif
+                            </td>
+                            <td class="px-6 py-4">
+                                @if($item->supplier_name)
+                                    <div class="text-sm text-gray-900 dark:text-white">
+                                        {{ $item->supplier_name }}
+                                    </div>
+                                @endif
+                                @if($item->supplier_contact)
+                                    <div class="text-xs text-gray-500 dark:text-gray-400">
+                                        {{ $item->supplier_contact }}
+                                    </div>
+                                @else
+                                    <span class="text-xs text-gray-400 dark:text-gray-500">N/A</span>
                                 @endif
                             </td>
                             <td class="px-6 py-4">
@@ -272,7 +287,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7" class="px-6 py-12 text-center">
+                            <td colspan="8" class="px-6 py-12 text-center">
                                 <div class="flex flex-col items-center justify-center">
                                     <svg class="size-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"></path>
@@ -292,7 +307,7 @@
         <!-- Pagination -->
         @if($items->hasPages())
             <div class="border-t border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-800">
-                {{ $items->links() }}
+                {{ $items->appends(request()->query())->links() }}
             </div>
         @endif
     </div>

@@ -32,17 +32,103 @@
         </x-form.input>
     </div>
 
-    <!-- Appointment Date & Time -->
+    <!-- Appointment Date -->
     <div>
         <x-form.input
             name="appointment_date"
-            label="Appointment Date & Time"
-            type="datetime-local"
+            label="Appointment Date"
+            type="date"
             required
-            :value="old('appointment_date', isset($appointment) ? $appointment->appointment_date->format('Y-m-d\TH:i') : '')"
+            :value="old('appointment_date', isset($appointment) ? $appointment->appointment_date->format('Y-m-d') : '')"
+            min="{{ \Carbon\Carbon::today()->format('Y-m-d') }}"
         />
     </div>
 
+    <!-- Appointment Time Slot -->
+    <div>
+        <x-form.input
+            name="appointment_slot_id"
+            label="Time Slot"
+            type="select"
+            required
+        >
+            <option value="">Select a date first</option>
+        </x-form.input>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const dateInput = document.querySelector('input[name="appointment_date"]');
+    const slotSelect = document.getElementById('appointment_slot_id');
+    const oldSlotId = '{{ old('appointment_slot_id', $appointment->appointment_slot_id ?? '') }}';
+    
+    function loadSlotsForDate() {
+        if (!dateInput.value) {
+            slotSelect.innerHTML = '<option value="">Select a date first</option>';
+            return;
+        }
+        
+        // Get day of week from selected date
+        const selectedDate = new Date(dateInput.value + 'T00:00:00');
+        const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+        const selectedDay = dayNames[selectedDate.getDay()];
+        
+        // Show loading
+        slotSelect.innerHTML = '<option value="">Loading slots...</option>';
+        
+        // Fetch fresh slots from API with cache busting
+        fetch('/api/appointment-slots?_=' + Date.now())
+            .then(response => response.json())
+            .then(slots => {
+                // Filter by selected day and active status
+                const daySlots = slots.filter(slot => 
+                    slot.day_of_week.toLowerCase() === selectedDay && slot.is_active
+                );
+                
+                if (daySlots.length === 0) {
+                    slotSelect.innerHTML = `<option value="">No time slots available for ${selectedDay.charAt(0).toUpperCase() + selectedDay.slice(1)}</option>`;
+                    return;
+                }
+                
+                // Build options
+                let html = '<option value="">Select a time slot</option>';
+                daySlots.forEach(slot => {
+                    const startTime = formatTime(slot.start_time);
+                    const endTime = formatTime(slot.end_time);
+                    const selected = oldSlotId == slot.id ? 'selected' : '';
+                    html += `<option value="${slot.id}" ${selected}>${startTime} - ${endTime}</option>`;
+                });
+                
+                slotSelect.innerHTML = html;
+            })
+            .catch(error => {
+                console.error('Error loading slots:', error);
+                slotSelect.innerHTML = '<option value="">Error loading slots. Please try again.</option>';
+            });
+    }
+    
+    function formatTime(time) {
+        const [hours, minutes] = time.split(':');
+        const hour = parseInt(hours);
+        const ampm = hour >= 12 ? 'PM' : 'AM';
+        const displayHour = hour % 12 || 12;
+        return `${displayHour}:${minutes} ${ampm}`;
+    }
+    
+    // Load slots when date changes
+    if (dateInput) {
+        dateInput.addEventListener('change', loadSlotsForDate);
+        
+        // Initial load if date already set
+        if (dateInput.value) {
+            loadSlotsForDate();
+        }
+    }
+});
+</script>
+
+<div class="grid grid-cols-1 gap-6 md:grid-cols-2">
     <!-- Status (Only show for edit) -->
     @isset($appointment)
         <div>
@@ -53,7 +139,9 @@
                 required
             >
                 <option value="pending" {{ old('status', $appointment->status) === 'pending' ? 'selected' : '' }}>Pending</option>
-                <option value="approved" {{ old('status', $appointment->status) === 'approved' ? 'selected' : '' }}>Approved</option>
+                <option value="confirmed" {{ old('status', $appointment->status) === 'confirmed' ? 'selected' : '' }}>Confirmed</option>
+                <option value="checked_in" {{ old('status', $appointment->status) === 'checked_in' ? 'selected' : '' }}>Checked In</option>
+                <option value="in_consultation" {{ old('status', $appointment->status) === 'in_consultation' ? 'selected' : '' }}>In Consultation</option>
                 <option value="completed" {{ old('status', $appointment->status) === 'completed' ? 'selected' : '' }}>Completed</option>
                 <option value="cancelled" {{ old('status', $appointment->status) === 'cancelled' ? 'selected' : '' }}>Cancelled</option>
             </x-form.input>

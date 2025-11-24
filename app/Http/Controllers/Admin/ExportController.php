@@ -54,7 +54,7 @@ class ExportController extends Controller
             'Address' => fn ($p) => trim($p->address_line_1.' '.$p->address_line_2),
             'City' => 'city',
             'Province' => 'province',
-            'NFC Tag ID' => fn ($p) => $p->nfcTag?->tag_id ?? 'N/A',
+            'NFC Tag ID' => fn ($p) => $p->nfcTag?->tag_uid ?? 'N/A',
             'Created At' => fn ($p) => $p->created_at->format('Y-m-d H:i:s'),
         ]);
 

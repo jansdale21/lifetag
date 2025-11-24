@@ -19,6 +19,13 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        // Register audit log observers for important models
+        \App\Models\Patient::observe(\App\Observers\AuditLogObserver::class);
+        \App\Models\Appointment::observe(\App\Observers\AuditLogObserver::class);
+        \App\Models\Vaccination::observe(\App\Observers\AuditLogObserver::class);
+        \App\Models\Prescription::observe(\App\Observers\AuditLogObserver::class);
+        \App\Models\InventoryItem::observe(\App\Observers\AuditLogObserver::class);
+        \App\Models\User::observe(\App\Observers\AuditLogObserver::class);
+        \App\Models\NfcTag::observe(\App\Observers\AuditLogObserver::class);
     }
 }

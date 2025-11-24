@@ -19,6 +19,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\View\View;
 
 class VisitController extends Controller
@@ -69,7 +71,17 @@ class VisitController extends Controller
         $chiefComplaints = ChiefComplaint::common()->get();
         $diagnosisCodes = DiagnosisCode::common()->get();
 
-        return view('admin.visits.create', compact('patient', 'commonVaccines', 'administrators', 'vaccineInventory', 'medicineInventory', 'chiefComplaints', 'diagnosisCodes'));
+        // Get appointment_id if provided (from queue dashboard)
+        $appointmentId = request()->query('appointment_id');
+        $appointment = $appointmentId ? Appointment::find($appointmentId) : null;
+
+        // Get appointment slots for follow-up scheduling
+        $appointmentSlots = \App\Models\AppointmentSlot::where('is_active', true)
+            ->orderBy('day_of_week')
+            ->orderBy('start_time')
+            ->get();
+
+        return view('admin.visits.create', compact('patient', 'commonVaccines', 'administrators', 'vaccineInventory', 'medicineInventory', 'chiefComplaints', 'diagnosisCodes', 'appointment', 'appointmentSlots'));
     }
 
     public function store(Request $request, Patient $patient): RedirectResponse
@@ -80,6 +92,7 @@ class VisitController extends Controller
             'visit_type' => ['required', 'in:checkup,sick_visit,vaccination,follow_up,consultation'],
             'check_in_time' => ['nullable', 'date_format:H:i'],
             'reason' => ['nullable', 'string'],
+            'appointment_id' => ['nullable', 'exists:appointments,id'],
 
             // Vitals
             'temperature' => ['nullable', 'numeric', 'between:30,45'],
@@ -143,190 +156,251 @@ class VisitController extends Controller
             // Follow-up appointment
             'schedule_followup' => ['nullable', 'boolean'],
             'followup_date' => ['nullable', 'required_if:schedule_followup,true', 'date', 'after:visit_date'],
-            'followup_time' => ['nullable', 'required_if:schedule_followup,true', 'date_format:H:i'],
+            'followup_slot_id' => ['nullable', 'required_if:schedule_followup,true', 'exists:appointment_slots,id'],
             'followup_reason' => ['nullable', 'string'],
         ]);
 
-        DB::transaction(function () use ($validated, $patient) {
-            // Create the visit record
-            $visit = Visit::create([
+        try {
+            DB::transaction(function () use ($validated, $patient) {
+                // Create the visit record
+                $visit = Visit::create([
+                    'patient_id' => $patient->id,
+                    'visit_date' => $validated['visit_date'],
+                    'visit_type' => $validated['visit_type'],
+                    'check_in_time' => $validated['check_in_time'] ?? null,
+                    'status' => 'completed',
+                    'logged_by' => Auth::id(),
+
+                    // SOAP notes (combine the new fields into existing structure)
+                    'subjective' => $validated['reason'] ?? null,
+                    'objective' => $validated['physical_exam'] ?? null,
+                    'assessment' => $validated['diagnosis'] ?? null,
+                    'plan' => $validated['treatment_plan'] ?? null,
+
+                    // ICD-10 coding
+                    'diagnosis_code_id' => $validated['diagnosis_code_id'] ?? null,
+                    'chief_complaint_id' => $validated['chief_complaint_id'] ?? null,
+
+                    // Additional notes
+                    'notes' => $validated['follow_up_notes'] ?? null,
+                    'parent_notes_questions' => $validated['parent_concerns'] ?? null,
+                ]);
+
+                // Increment usage counters for diagnosis codes and complaints
+                // Support both single and multiple selections
+                $diagnosisCodeIds = $validated['diagnosis_code_ids'] ?? ($validated['diagnosis_code_id'] ? [$validated['diagnosis_code_id']] : []);
+                $chiefComplaintIds = $validated['chief_complaint_ids'] ?? ($validated['chief_complaint_id'] ? [$validated['chief_complaint_id']] : []);
+
+                if (! empty($diagnosisCodeIds)) {
+                    foreach ($diagnosisCodeIds as $codeId) {
+                        DiagnosisCode::find($codeId)?->incrementUsage();
+                    }
+                    $visit->diagnosisCodes()->sync($diagnosisCodeIds);
+                }
+
+                if (! empty($chiefComplaintIds)) {
+                    foreach ($chiefComplaintIds as $complaintId) {
+                        ChiefComplaint::find($complaintId)?->incrementUsage();
+                    }
+                    $visit->chiefComplaints()->sync($chiefComplaintIds);
+                }
+
+                // Save vitals if any vital signs were recorded
+                if ($this->hasVitals($validated)) {
+                    VitalSign::create([
+                        'patient_id' => $patient->id,
+                        'visit_id' => $visit->id,
+                        'measurement_datetime' => $validated['visit_date'].' '.($validated['check_in_time'] ?? '00:00'),
+                        'temperature' => $validated['temperature'] ?? null,
+                        'pulse_rate' => $validated['pulse_rate'] ?? null,
+                        'respiratory_rate' => $validated['respiratory_rate'] ?? null,
+                        'blood_pressure' => $validated['blood_pressure'] ?? null,
+                        'oxygen_saturation' => $validated['oxygen_saturation'] ?? null,
+                        'recorded_by' => Auth::id(),
+                    ]);
+                }
+
+                // Save growth if any growth measurements were recorded
+                if ($this->hasGrowth($validated)) {
+                    GrowthRecord::create([
+                        'patient_id' => $patient->id,
+                        'visit_id' => $visit->id,
+                        'measurement_date' => $validated['visit_date'],
+                        'weight' => $validated['weight'] ?? null,
+                        'height' => $validated['height'] ?? null,
+                        'head_circumference' => $validated['head_circumference'] ?? null,
+                        'developmental_milestones' => $validated['developmental_notes'] ?? null,
+                        'recorded_by' => Auth::id(),
+                    ]);
+                }
+
+                // Save vaccinations if any were administered during visit
+                if (! empty($validated['vaccinations'])) {
+                    foreach ($validated['vaccinations'] as $vaccinationData) {
+                        $vaccination = Vaccination::create([
+                            'patient_id' => $patient->id,
+                            'visit_id' => $visit->id,
+                            'vaccine_name' => $vaccinationData['vaccine_name'],
+                            'vaccine_manufacturer' => $vaccinationData['vaccine_manufacturer'] ?? null,
+                            'batch_number' => $vaccinationData['batch_number'] ?? null,
+                            'dose_number' => $vaccinationData['dose_number'],
+                            'total_doses_required' => $vaccinationData['total_doses_required'],
+                            'administered_date' => $validated['visit_date'],
+                            'next_due_date' => $this->calculateNextDueDate($vaccinationData, $validated['visit_date']),
+                            'administration_site' => $vaccinationData['administration_site'] ?? null,
+                            'administered_by' => $vaccinationData['administered_by'],
+                            'adverse_reactions' => $vaccinationData['adverse_reactions'] ?? null,
+                            'notes' => $vaccinationData['notes'] ?? null,
+                            'inventory_item_id' => $vaccinationData['inventory_item_id'] ?? null,
+                        ]);
+
+                        // Auto-deduct from inventory if linked
+                        if ($vaccination->inventory_item_id) {
+                            $inventoryItem = InventoryItem::find($vaccination->inventory_item_id);
+                            if ($inventoryItem && $inventoryItem->quantity > 0) {
+                                $inventoryItem->decrement('quantity', 1);
+
+                                // Log the movement
+                                $inventoryItem->movements()->create([
+                                    'movement_type' => 'dispensed',
+                                    'quantity' => -1,
+                                    'reason' => "Administered to patient {$patient->first_name} {$patient->last_name} (Visit ID: {$visit->id})",
+                                    'performed_by' => Auth::id(),
+                                    'movement_date' => now(),
+                                ]);
+
+                                // Check inventory levels and notify
+                                $this->checkInventoryLevels($inventoryItem);
+                            }
+                        }
+                    }
+                }
+
+                // Save prescriptions if any were prescribed during visit
+                if (! empty($validated['prescriptions'])) {
+                    foreach ($validated['prescriptions'] as $prescriptionData) {
+                        $prescriptionType = $prescriptionData['prescription_type'] ?? 'inventory';
+                        $isCustom = $prescriptionType === 'custom';
+
+                        $prescription = Prescription::create([
+                            'patient_id' => $patient->id,
+                            'visit_id' => $visit->id,
+                            'prescribed_by' => Auth::id(),
+                            'prescription_type' => $prescriptionType,
+                            'is_custom' => $isCustom,
+                            'medication_name' => $prescriptionData['medication_name'],
+                            'generic_name' => $prescriptionData['generic_name'] ?? null,
+                            'form' => $prescriptionData['form'] ?? null,
+                            'strength' => $prescriptionData['strength'] ?? null,
+                            'route' => $prescriptionData['route'] ?? 'oral',
+                            'dosage' => $prescriptionData['dosage'],
+                            'frequency' => $prescriptionData['frequency'],
+                            'duration_days' => $prescriptionData['duration_days'] ?? null,
+                            'timing' => $prescriptionData['timing'] ?? null,
+                            'quantity' => $prescriptionData['quantity'] ?? null,
+                            'unit' => $prescriptionData['unit'] ?? 'tablet',
+                            'instructions' => $prescriptionData['instructions'] ?? null,
+                            'start_date' => $validated['visit_date'],
+                            'end_date' => isset($prescriptionData['duration_days'])
+                                ? date('Y-m-d', strtotime($validated['visit_date']." +{$prescriptionData['duration_days']} days"))
+                                : null,
+                            'is_active' => true,
+                            'inventory_item_id' => $isCustom ? null : ($prescriptionData['inventory_item_id'] ?? null),
+                        ]);
+
+                        // Auto-deduct from inventory ONLY for inventory-based prescriptions
+                        if (! $isCustom && $prescription->inventory_item_id) {
+                            $inventoryItem = InventoryItem::find($prescription->inventory_item_id);
+                            if ($inventoryItem && $inventoryItem->quantity >= $prescription->quantity) {
+                                $inventoryItem->decrement('quantity', $prescription->quantity);
+
+                                // Log the movement
+                                $inventoryItem->movements()->create([
+                                    'movement_type' => 'dispensed',
+                                    'quantity' => -$prescription->quantity,
+                                    'reason' => "Prescribed to patient {$patient->first_name} {$patient->last_name} (Visit ID: {$visit->id})",
+                                    'performed_by' => Auth::id(),
+                                    'movement_date' => now(),
+                                ]);
+
+                                // Check inventory levels and notify
+                                $this->checkInventoryLevels($inventoryItem);
+                            }
+                        }
+                    }
+                }
+
+                // Create follow-up appointment if requested
+                if (! empty($validated['schedule_followup']) && $validated['schedule_followup']) {
+                    Appointment::create([
+                        'patient_id' => $patient->id,
+                        'source_visit_id' => $visit->id,
+                        'appointment_date' => $validated['followup_date'],
+                        'appointment_slot_id' => $validated['followup_slot_id'],
+                        'status' => 'confirmed', // Auto-confirm follow-up appointments
+                        'reason' => $validated['followup_reason'] ?? 'Follow-up visit',
+                        'notes' => "Follow-up scheduled from visit on {$visit->visit_date->format('M d, Y')}",
+                    ]);
+                }
+
+                // Mark related appointment as completed if provided
+                if (! empty($validated['appointment_id'])) {
+                    $appointment = Appointment::find($validated['appointment_id']);
+                    if ($appointment && in_array($appointment->status, ['checked_in', 'in_consultation'])) {
+                        $appointment->update(['status' => 'completed']);
+                    }
+                }
+
+                // Auto-send prescription emails to parents if prescriptions were created
+                if (! empty($validated['prescriptions'])) {
+                    $this->sendPrescriptionEmails($patient, $visit);
+                }
+            });
+
+            return redirect()
+                ->route('admin.patients.show', $patient)
+                ->with('success', 'Visit recorded successfully with all measurements, vaccinations, and prescriptions.');
+        } catch (\Exception $e) {
+            Log::error('Error saving visit', [
+                'error' => $e->getMessage(),
                 'patient_id' => $patient->id,
-                'visit_date' => $validated['visit_date'],
-                'visit_type' => $validated['visit_type'],
-                'check_in_time' => $validated['check_in_time'] ?? null,
-                'status' => 'completed',
-                'logged_by' => Auth::id(),
-
-                // SOAP notes (combine the new fields into existing structure)
-                'subjective' => $validated['reason'] ?? null,
-                'objective' => $validated['physical_exam'] ?? null,
-                'assessment' => $validated['diagnosis'] ?? null,
-                'plan' => $validated['treatment_plan'] ?? null,
-
-                // ICD-10 coding
-                'diagnosis_code_id' => $validated['diagnosis_code_id'] ?? null,
-                'chief_complaint_id' => $validated['chief_complaint_id'] ?? null,
-
-                // Additional notes
-                'notes' => $validated['follow_up_notes'] ?? null,
-                'parent_notes_questions' => $validated['parent_concerns'] ?? null,
             ]);
 
-            // Increment usage counters for diagnosis codes and complaints
-            // Support both single and multiple selections
-            $diagnosisCodeIds = $validated['diagnosis_code_ids'] ?? ($validated['diagnosis_code_id'] ? [$validated['diagnosis_code_id']] : []);
-            $chiefComplaintIds = $validated['chief_complaint_ids'] ?? ($validated['chief_complaint_id'] ? [$validated['chief_complaint_id']] : []);
+            return redirect()
+                ->back()
+                ->withInput()
+                ->with('error', 'Failed to save visit: '.$e->getMessage());
+        }
+    }
 
-            if (! empty($diagnosisCodeIds)) {
-                foreach ($diagnosisCodeIds as $codeId) {
-                    DiagnosisCode::find($codeId)?->incrementUsage();
+    private function sendPrescriptionEmails(Patient $patient, Visit $visit): void
+    {
+        // Get verified parent emails
+        $parentEmails = $patient->parents()
+            ->where('verification_status', 'verified')
+            ->pluck('email')
+            ->filter()
+            ->toArray();
+
+        if (empty($parentEmails)) {
+            return;
+        }
+
+        // Send a single email with all prescriptions from this visit
+        $visit->load('prescriptions');
+        if ($visit->prescriptions->isNotEmpty()) {
+            try {
+                foreach ($parentEmails as $email) {
+                    Mail::to($email)->send(new \App\Mail\VisitPrescriptionsEmail($visit));
                 }
-                $visit->diagnosisCodes()->sync($diagnosisCodeIds);
-            }
-
-            if (! empty($chiefComplaintIds)) {
-                foreach ($chiefComplaintIds as $complaintId) {
-                    ChiefComplaint::find($complaintId)?->incrementUsage();
-                }
-                $visit->chiefComplaints()->sync($chiefComplaintIds);
-            }
-
-            // Save vitals if any vital signs were recorded
-            if ($this->hasVitals($validated)) {
-                VitalSign::create([
-                    'patient_id' => $patient->id,
+            } catch (\Exception $e) {
+                Log::error('Failed to send visit prescriptions email', [
                     'visit_id' => $visit->id,
-                    'measurement_datetime' => $validated['visit_date'].' '.($validated['check_in_time'] ?? '00:00'),
-                    'temperature' => $validated['temperature'] ?? null,
-                    'pulse_rate' => $validated['pulse_rate'] ?? null,
-                    'respiratory_rate' => $validated['respiratory_rate'] ?? null,
-                    'blood_pressure' => $validated['blood_pressure'] ?? null,
-                    'oxygen_saturation' => $validated['oxygen_saturation'] ?? null,
-                    'recorded_by' => Auth::id(),
-                ]);
-            }
-
-            // Save growth if any growth measurements were recorded
-            if ($this->hasGrowth($validated)) {
-                GrowthRecord::create([
                     'patient_id' => $patient->id,
-                    'visit_id' => $visit->id,
-                    'measurement_date' => $validated['visit_date'],
-                    'weight' => $validated['weight'] ?? null,
-                    'height' => $validated['height'] ?? null,
-                    'head_circumference' => $validated['head_circumference'] ?? null,
-                    'developmental_milestones' => $validated['developmental_notes'] ?? null,
-                    'recorded_by' => Auth::id(),
+                    'error' => $e->getMessage(),
                 ]);
             }
-
-            // Save vaccinations if any were administered during visit
-            if (! empty($validated['vaccinations'])) {
-                foreach ($validated['vaccinations'] as $vaccinationData) {
-                    $vaccination = Vaccination::create([
-                        'patient_id' => $patient->id,
-                        'visit_id' => $visit->id,
-                        'vaccine_name' => $vaccinationData['vaccine_name'],
-                        'vaccine_manufacturer' => $vaccinationData['vaccine_manufacturer'] ?? null,
-                        'batch_number' => $vaccinationData['batch_number'] ?? null,
-                        'dose_number' => $vaccinationData['dose_number'],
-                        'total_doses_required' => $vaccinationData['total_doses_required'],
-                        'administered_date' => $validated['visit_date'],
-                        'next_due_date' => $this->calculateNextDueDate($vaccinationData, $validated['visit_date']),
-                        'administration_site' => $vaccinationData['administration_site'] ?? null,
-                        'administered_by' => $vaccinationData['administered_by'],
-                        'adverse_reactions' => $vaccinationData['adverse_reactions'] ?? null,
-                        'notes' => $vaccinationData['notes'] ?? null,
-                        'inventory_item_id' => $vaccinationData['inventory_item_id'] ?? null,
-                    ]);
-
-                    // Auto-deduct from inventory if linked
-                    if ($vaccination->inventory_item_id) {
-                        $inventoryItem = InventoryItem::find($vaccination->inventory_item_id);
-                        if ($inventoryItem && $inventoryItem->quantity > 0) {
-                            $inventoryItem->decrement('quantity', 1);
-
-                            // Log the movement
-                            $inventoryItem->movements()->create([
-                                'movement_type' => 'dispensed',
-                                'quantity' => -1,
-                                'reason' => "Administered to patient {$patient->first_name} {$patient->last_name} (Visit ID: {$visit->id})",
-                                'performed_by' => Auth::id(),
-                                'movement_date' => now(),
-                            ]);
-
-                            // Check inventory levels and notify
-                            $this->checkInventoryLevels($inventoryItem);
-                        }
-                    }
-                }
-            }
-
-            // Save prescriptions if any were prescribed during visit
-            if (! empty($validated['prescriptions'])) {
-                foreach ($validated['prescriptions'] as $prescriptionData) {
-                    $prescription = Prescription::create([
-                        'patient_id' => $patient->id,
-                        'visit_id' => $visit->id,
-                        'prescribed_by' => Auth::id(),
-                        'medication_name' => $prescriptionData['medication_name'],
-                        'generic_name' => $prescriptionData['generic_name'] ?? null,
-                        'form' => $prescriptionData['form'],
-                        'strength' => $prescriptionData['strength'],
-                        'route' => $prescriptionData['route'] ?? 'oral',
-                        'dosage' => $prescriptionData['dosage'],
-                        'frequency' => $prescriptionData['frequency'],
-                        'duration_days' => $prescriptionData['duration_days'] ?? null,
-                        'timing' => $prescriptionData['timing'] ?? null,
-                        'quantity' => $prescriptionData['quantity'],
-                        'unit' => $prescriptionData['unit'] ?? 'tablet',
-                        'instructions' => $prescriptionData['instructions'] ?? null,
-                        'start_date' => $validated['visit_date'],
-                        'end_date' => isset($prescriptionData['duration_days'])
-                            ? date('Y-m-d', strtotime($validated['visit_date']." +{$prescriptionData['duration_days']} days"))
-                            : null,
-                        'is_active' => true,
-                        'inventory_item_id' => $prescriptionData['inventory_item_id'] ?? null,
-                    ]);
-
-                    // Auto-deduct from inventory if linked
-                    if ($prescription->inventory_item_id) {
-                        $inventoryItem = InventoryItem::find($prescription->inventory_item_id);
-                        if ($inventoryItem && $inventoryItem->quantity >= $prescription->quantity) {
-                            $inventoryItem->decrement('quantity', $prescription->quantity);
-
-                            // Log the movement
-                            $inventoryItem->movements()->create([
-                                'movement_type' => 'dispensed',
-                                'quantity' => -$prescription->quantity,
-                                'reason' => "Prescribed to patient {$patient->first_name} {$patient->last_name} (Visit ID: {$visit->id})",
-                                'performed_by' => Auth::id(),
-                                'movement_date' => now(),
-                            ]);
-
-                            // Check inventory levels and notify
-                            $this->checkInventoryLevels($inventoryItem);
-                        }
-                    }
-                }
-            }
-
-            // Create follow-up appointment if requested
-            if (! empty($validated['schedule_followup']) && $validated['schedule_followup']) {
-                Appointment::create([
-                    'patient_id' => $patient->id,
-                    'source_visit_id' => $visit->id,
-                    'appointment_date' => $validated['followup_date'].' '.$validated['followup_time'],
-                    'status' => 'approved', // Auto-approve follow-up appointments
-                    'reason' => $validated['followup_reason'] ?? 'Follow-up visit',
-                    'notes' => "Follow-up scheduled from visit on {$visit->visit_date->format('M d, Y')}",
-                ]);
-            }
-        });
-
-        return redirect()
-            ->route('admin.patients.show', $patient)
-            ->with('success', 'Visit recorded successfully with all measurements, vaccinations, and prescriptions.');
+        }
     }
 
     private function calculateNextDueDate(array $vaccinationData, string $administeredDate): ?string
@@ -367,7 +441,14 @@ class VisitController extends Controller
 
     public function show(Patient $patient, Visit $visit): View
     {
-        $visit->load(['vitalSigns', 'growthRecords', 'vaccinations', 'prescriptions']);
+        $visit->load([
+            'vitalSigns',
+            'growthRecords',
+            'vaccinations',
+            'prescriptions.inventoryItem',
+            'chiefComplaints',
+            'diagnosisCodes',
+        ]);
 
         return view('admin.patients.visits.show', compact('patient', 'visit'));
     }
@@ -375,6 +456,66 @@ class VisitController extends Controller
     public function edit(Patient $patient, Visit $visit): View
     {
         return view('admin.patients.visits.edit', compact('patient', 'visit'));
+    }
+
+    /**
+     * Quick edit for standalone route (from queue)
+     */
+    public function quickEdit(Visit $visit)
+    {
+        $patient = $visit->patient;
+
+        // Mark visit as in-progress
+        if ($visit->status === 'checked_in') {
+            $visit->update(['status' => 'in_consultation']);
+
+            // Redirect to patient details first so doctor can review history
+            return redirect()->route('admin.patients.show', $patient)
+                ->with('resumeVisit', $visit->id)
+                ->with('info', 'Review patient history below. Click "Resume Consultation" when ready to continue.');
+        }
+
+        // Prepare all data needed for the view (same as create method)
+        $commonVaccines = [
+            'BCG (Bacillus Calmette-Guérin)' => ['doses' => 1, 'site' => 'left_arm'],
+            'Hepatitis B' => ['doses' => 3, 'site' => 'right_thigh'],
+            'DPT (Diphtheria, Pertussis, Tetanus)' => ['doses' => 3, 'site' => 'left_thigh'],
+            'OPV (Oral Polio Vaccine)' => ['doses' => 3, 'site' => 'oral'],
+            'Hib (Haemophilus influenzae type b)' => ['doses' => 3, 'site' => 'right_arm'],
+            'Pneumococcal' => ['doses' => 3, 'site' => 'left_thigh'],
+            'Rotavirus' => ['doses' => 2, 'site' => 'oral'],
+            'MMR (Measles, Mumps, Rubella)' => ['doses' => 2, 'site' => 'right_arm'],
+            'Varicella (Chickenpox)' => ['doses' => 2, 'site' => 'left_arm'],
+            'Hepatitis A' => ['doses' => 2, 'site' => 'right_arm'],
+            'Influenza (Flu)' => ['doses' => 1, 'site' => 'left_arm'],
+            'COVID-19' => ['doses' => 2, 'site' => 'left_arm'],
+            'HPV (Human Papillomavirus)' => ['doses' => 2, 'site' => 'left_arm'],
+            'Meningococcal' => ['doses' => 2, 'site' => 'left_arm'],
+        ];
+
+        $administrators = User::where('role', 'admin')->get();
+        $vaccineInventory = InventoryItem::where('type', 'vaccine')
+            ->where('is_active', true)
+            ->where('quantity_in_stock', '>', 0)
+            ->orderBy('name')
+            ->get();
+        $medicineInventory = InventoryItem::whereIn('type', ['medicine', 'vitamin'])
+            ->where('is_active', true)
+            ->where('quantity_in_stock', '>', 0)
+            ->orderBy('name')
+            ->get();
+
+        $chiefComplaints = ChiefComplaint::common()->get();
+        $diagnosisCodes = DiagnosisCode::common()->get();
+
+        $appointment = $visit->appointment;
+
+        $appointmentSlots = \App\Models\AppointmentSlot::where('is_active', true)
+            ->orderBy('day_of_week')
+            ->orderBy('start_time')
+            ->get();
+
+        return view('admin.visits.create', compact('patient', 'visit', 'commonVaccines', 'administrators', 'vaccineInventory', 'medicineInventory', 'chiefComplaints', 'diagnosisCodes', 'appointment', 'appointmentSlots'));
     }
 
     public function update(Request $request, Patient $patient, Visit $visit): RedirectResponse
@@ -398,9 +539,44 @@ class VisitController extends Controller
             ->with('success', 'Visit record updated successfully.');
     }
 
+    /**
+     * Quick update for standalone route (from queue)
+     */
+    public function quickUpdate(Request $request, Visit $visit): RedirectResponse
+    {
+        $patient = $visit->patient;
+
+        // Use the same validation and logic as regular update
+        $validated = $request->validate([
+            'visit_date' => ['required', 'date', 'before_or_equal:today'],
+            'visit_type' => ['required', 'in:checkup,sick-visit,immunization,follow-up,emergency'],
+            'visit_status' => ['nullable', 'in:scheduled,in-progress,completed'],
+            'subjective' => ['nullable', 'string'],
+            'objective' => ['nullable', 'string'],
+            'assessment' => ['nullable', 'string'],
+            'plan' => ['nullable', 'string'],
+            'prescriptions' => ['nullable', 'string'],
+            'notes' => ['nullable', 'string'],
+        ]);
+
+        $visit->update($validated);
+
+        // Redirect back to queue instead of patient show page
+        return redirect()
+            ->route('admin.kiosk.queue')
+            ->with('success', 'Visit completed successfully.');
+    }
+
     public function destroy(Patient $patient, Visit $visit): RedirectResponse
     {
         $visit->delete();
+
+        // Check if request came from queue, redirect back there
+        if (request()->headers->get('referer') && str_contains(request()->headers->get('referer'), 'kiosk/queue')) {
+            return redirect()
+                ->route('admin.kiosk.queue')
+                ->with('success', 'Patient removed from queue.');
+        }
 
         return redirect()
             ->route('admin.patients.show', $patient)
@@ -459,6 +635,115 @@ class VisitController extends Controller
                     ]);
                 }
             }
+        }
+    }
+
+    /**
+     * Display trashed visits.
+     */
+    public function trashed(Request $request): View
+    {
+        $query = Visit::onlyTrashed()->with(['patient']);
+
+        if ($search = $request->input('search')) {
+            $query->where(function ($q) use ($search) {
+                $q->where('chief_complaint', 'like', "%{$search}%")
+                    ->orWhere('notes', 'like', "%{$search}%")
+                    ->orWhereHas('patient', function ($q) use ($search) {
+                        $q->where('first_name', 'like', "%{$search}%")
+                            ->orWhere('last_name', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        $visits = $query->latest('deleted_at')->paginate(15);
+
+        return view('admin.visits.trashed', compact('visits'));
+    }
+
+    /**
+     * Restore a soft deleted visit.
+     */
+    public function restore(string $id): RedirectResponse
+    {
+        $visit = Visit::onlyTrashed()->findOrFail($id);
+        $visit->restore();
+
+        return redirect()
+            ->route('admin.visits.trashed')
+            ->with('success', 'Visit restored successfully.');
+    }
+
+    /**
+     * Permanently delete a visit.
+     */
+    public function forceDelete(string $id): RedirectResponse
+    {
+        $visit = Visit::onlyTrashed()->findOrFail($id);
+        $visit->forceDelete();
+
+        return redirect()
+            ->route('admin.visits.trashed')
+            ->with('success', 'Visit permanently deleted.');
+    }
+
+    /**
+     * Print combined prescription for all medications in a visit.
+     */
+    public function printPrescription(Visit $visit): View
+    {
+        $visit->load(['patient', 'prescriptions']);
+
+        return view('admin.visits.print-prescription', compact('visit'));
+    }
+
+    /**
+     * Email combined prescription for all medications in a visit.
+     */
+    public function emailPrescription(Visit $visit)
+    {
+        $visit->load(['patient', 'prescriptions']);
+
+        // Get parent emails from verified parent links
+        $parentEmails = $visit->patient->parents()
+            ->wherePivot('verification_status', 'verified')
+            ->pluck('email')
+            ->filter()
+            ->toArray();
+
+        Log::info('Email prescription attempt', [
+            'visit_id' => $visit->id,
+            'patient_id' => $visit->patient_id,
+            'parent_emails' => $parentEmails,
+        ]);
+
+        if (empty($parentEmails)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No verified parent email addresses found for this patient. Please add and verify a parent account first.',
+            ], 400);
+        }
+
+        try {
+            foreach ($parentEmails as $email) {
+                Mail::to($email)->send(new \App\Mail\VisitPrescriptionsEmail($visit));
+                Log::info('Email sent to parent', ['email' => $email]);
+            }
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Prescription sent successfully to '.count($parentEmails).' parent(s).',
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Failed to send prescription email', [
+                'error' => $e->getMessage(),
+                'visit_id' => $visit->id,
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to send email: '.$e->getMessage(),
+            ], 500);
         }
     }
 }

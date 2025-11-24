@@ -125,6 +125,7 @@ class Patient extends Model
     {
         return $this->belongsToMany(User::class, 'patient_parent_links', 'patient_id', 'parent_user_id')
             ->withPivot('verification_status', 'verification_method', 'verified_at')
+            ->wherePivotNull('deleted_at')
             ->withTimestamps();
     }
 
@@ -151,5 +152,11 @@ class Patient extends Model
     public function prescriptions(): HasMany
     {
         return $this->hasMany(Prescription::class);
+    }
+
+    // Accessors
+    public function getFullNameAttribute(): string
+    {
+        return trim("{$this->first_name} {$this->last_name}");
     }
 }

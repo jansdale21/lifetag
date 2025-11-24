@@ -32,7 +32,6 @@ A comprehensive healthcare management system built with Laravel 12, designed for
 - **🔔 Notifications**: Appointment reminders, status updates
 - **📈 Reports & Analytics**: Patient statistics, appointment trends
 - **🔍 Audit Logs**: Complete activity tracking for compliance
-- **🎫 Support Tickets**: Internal support system
 
 ---
 
@@ -241,10 +240,10 @@ vendor/bin/pint --test
 
 ## 📦 Database Schema
 
-**21 Tables:**
+**19 Tables:**
 - Core: users, patients, appointments, medical_records
 - Medical: vaccinations, prescriptions, diagnoses
-- System: nfc_tags, notifications, audit_logs, tickets
+- System: nfc_tags, notifications, audit_logs
 - Laravel: cache, jobs, sessions, personal_access_tokens
 
 **See [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) for complete schema.**

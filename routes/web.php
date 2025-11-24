@@ -44,13 +44,19 @@ Route::middleware(['auth', 'account.active'])->group(function () {
         Route::get('/dashboard', function (\Illuminate\Http\Request $request) {
             $stats = [
                 'patients' => \App\Models\Patient::count(),
-                'appointments_today' => \App\Models\Appointment::whereDate('appointment_date', today())->count(),
+                'appointments_today' => \App\Models\Appointment::whereDate('appointment_date', today())
+                    ->whereNotIn('status', ['cancelled', 'completed'])
+                    ->count(),
                 'pending_verifications' => \App\Models\PatientParentLink::where('verification_status', 'pending')->count(),
                 'nfc_tags' => \App\Models\NfcTag::where('is_active', true)->count(),
             ];
 
             return view('admin.dashboard', compact('stats'));
         })->name('dashboard');
+
+        // Clinic Settings
+        Route::get('/clinic-settings', [\App\Http\Controllers\Admin\ClinicSettingController::class, 'edit'])->name('clinic-settings.edit');
+        Route::patch('/clinic-settings', [\App\Http\Controllers\Admin\ClinicSettingController::class, 'update'])->name('clinic-settings.update');
 
         // Patient routes
         Route::resource('patients', PatientController::class);
@@ -92,19 +98,34 @@ Route::middleware(['auth', 'account.active'])->group(function () {
             Route::delete('/visits/{visit}', [\App\Http\Controllers\Admin\VisitController::class, 'destroy'])->name('visits.destroy');
         });
 
-        // Simplified unified visit creation route (outside patient prefix for cleaner URLs)
+        // Simplified unified visit creation and edit routes (outside patient prefix for cleaner URLs)
         Route::get('/visits/create/{patient}', [\App\Http\Controllers\Admin\VisitController::class, 'create'])->name('visits.create');
         Route::post('/visits/store/{patient}', [\App\Http\Controllers\Admin\VisitController::class, 'store'])->name('visits.store');
+        Route::get('/visits/{visit}/quick-edit', [\App\Http\Controllers\Admin\VisitController::class, 'quickEdit'])->name('visits.quick-edit');
+        Route::put('/visits/{visit}/quick-update', [\App\Http\Controllers\Admin\VisitController::class, 'quickUpdate'])->name('visits.quick-update');
+
+        // Visit trash routes
+        Route::get('/visits-trash', [\App\Http\Controllers\Admin\VisitController::class, 'trashed'])->name('visits.trashed');
+        Route::post('/visits/{id}/restore', [\App\Http\Controllers\Admin\VisitController::class, 'restore'])->name('visits.restore');
+        Route::delete('/visits/{id}/force-delete', [\App\Http\Controllers\Admin\VisitController::class, 'forceDelete'])->name('visits.force-delete');
+
+        // Visit prescription print/email (combined for all medications in visit)
+        Route::get('/visits/{visit}/print-prescription', [\App\Http\Controllers\Admin\VisitController::class, 'printPrescription'])->name('visits.print-prescription');
+        Route::post('/visits/{visit}/email-prescription', [\App\Http\Controllers\Admin\VisitController::class, 'emailPrescription'])->name('visits.email-prescription');
+
+        // Prescription routes (outside patient prefix for direct access)
+        Route::get('/prescriptions/{prescription}', [\App\Http\Controllers\Admin\PrescriptionController::class, 'show'])->name('prescriptions.show');
+        Route::get('/prescriptions/{prescription}/print', [\App\Http\Controllers\Admin\PrescriptionController::class, 'print'])->name('prescriptions.print');
+        Route::post('/prescriptions/{prescription}/email', [\App\Http\Controllers\Admin\PrescriptionController::class, 'email'])->name('prescriptions.email');
+        Route::get('/prescriptions/{prescription}/edit', [\App\Http\Controllers\Admin\PrescriptionController::class, 'edit'])->name('prescriptions.edit');
+        Route::put('/prescriptions/{prescription}', [\App\Http\Controllers\Admin\PrescriptionController::class, 'update'])->name('prescriptions.update');
+        Route::delete('/prescriptions/{prescription}', [\App\Http\Controllers\Admin\PrescriptionController::class, 'destroy'])->name('prescriptions.destroy');
 
         Route::prefix('patients/{patient}')->name('patients.')->group(function () {
             Route::get('/prescriptions', [\App\Http\Controllers\Admin\PrescriptionController::class, 'index'])->name('prescriptions.index');
             Route::get('/prescriptions/create', [\App\Http\Controllers\Admin\PrescriptionController::class, 'create'])->name('prescriptions.create');
             Route::post('/prescriptions', [\App\Http\Controllers\Admin\PrescriptionController::class, 'store'])->name('prescriptions.store');
             Route::get('/prescriptions/template/{template}', [\App\Http\Controllers\Admin\PrescriptionController::class, 'loadTemplate'])->name('prescriptions.template');
-            Route::get('/prescriptions/{prescription}', [\App\Http\Controllers\Admin\PrescriptionController::class, 'show'])->name('prescriptions.show');
-            Route::get('/prescriptions/{prescription}/edit', [\App\Http\Controllers\Admin\PrescriptionController::class, 'edit'])->name('prescriptions.edit');
-            Route::put('/prescriptions/{prescription}', [\App\Http\Controllers\Admin\PrescriptionController::class, 'update'])->name('prescriptions.update');
-            Route::delete('/prescriptions/{prescription}', [\App\Http\Controllers\Admin\PrescriptionController::class, 'destroy'])->name('prescriptions.destroy');
 
             // Vaccination routes
             Route::get('/vaccinations', [\App\Http\Controllers\Admin\VaccinationController::class, 'index'])->name('vaccinations.index');
@@ -115,16 +136,26 @@ Route::middleware(['auth', 'account.active'])->group(function () {
             Route::delete('/vaccinations/{vaccination}', [\App\Http\Controllers\Admin\VaccinationController::class, 'destroy'])->name('vaccinations.destroy');
         });
 
-        // Appointment routes
-        Route::resource('appointments', AppointmentController::class);
-
+        // Appointment routes - Custom routes MUST come before resource routes
+        
         // Appointment soft delete routes
         Route::get('/appointments-trash', [AppointmentController::class, 'trashed'])->name('appointments.trashed');
         Route::post('/appointments/{id}/restore', [AppointmentController::class, 'restore'])->name('appointments.restore');
         Route::delete('/appointments/{id}/force-delete', [AppointmentController::class, 'forceDelete'])->name('appointments.force-delete');
 
-        // Appointment status update
-        Route::post('/appointments/{appointment}/status', [AppointmentController::class, 'updateStatus'])->name('appointments.update-status');
+        // AJAX polling endpoint
+        Route::get('/appointments/ajax/count', [AppointmentController::class, 'count'])->name('appointments.count');
+
+        // Appointment cancellation (must be before other {appointment} routes)
+        Route::post('/appointments/bulk-cancel', [AppointmentController::class, 'bulkCancel'])->name('appointments.bulk-cancel');
+        Route::post('/appointments/{appointment}/cancel', [AppointmentController::class, 'cancel'])->name('appointments.cancel');
+        
+        // Appointment status update (must be before other {appointment} routes)
+        Route::match(['POST', 'PATCH'], '/appointments/{appointment}/status', [AppointmentController::class, 'updateStatus'])->name('appointments.update-status');
+        Route::post('/appointments/{appointment}/approve', [AppointmentController::class, 'approve'])->name('appointments.approve');
+
+        // Appointment resource routes (must be last)
+        Route::resource('appointments', AppointmentController::class);
 
         // NFC Tag routes
         Route::resource('nfc-tags', NfcTagController::class);
@@ -151,8 +182,21 @@ Route::middleware(['auth', 'account.active'])->group(function () {
 
         // New Kiosk Check-in System routes
         Route::get('/kiosk/checkin', [\App\Http\Controllers\Admin\KioskController::class, 'checkinPage'])->name('kiosk.checkin');
+        Route::get('/kiosk/queue', [\App\Http\Controllers\Admin\KioskController::class, 'queue'])->name('kiosk.queue');
+        Route::get('/kiosk/finished', [\App\Http\Controllers\Admin\KioskController::class, 'finishedConsultations'])->name('kiosk.finished');
         Route::post('/kiosk/check-in', [\App\Http\Controllers\Admin\KioskController::class, 'checkIn'])->name('kiosk.check-in');
         Route::post('/kiosk/walk-in', [\App\Http\Controllers\Admin\KioskController::class, 'walkIn'])->name('kiosk.walk-in');
+        
+        // AJAX polling endpoint
+        Route::get('/kiosk/queue/count', [\App\Http\Controllers\Admin\KioskController::class, 'queueCount'])->name('kiosk.queue.count');
+
+        // Appointment Slot Management routes
+        Route::get('/appointment-slots', [\App\Http\Controllers\Admin\AppointmentSlotController::class, 'index'])->name('appointment-slots.index');
+        Route::post('/appointment-slots', [\App\Http\Controllers\Admin\AppointmentSlotController::class, 'store'])->name('appointment-slots.store');
+        Route::post('/appointment-slots/{slot}/capacity', [\App\Http\Controllers\Admin\AppointmentSlotController::class, 'updateCapacity'])->name('appointment-slots.update-capacity');
+        Route::post('/appointment-slots/{slot}/toggle', [\App\Http\Controllers\Admin\AppointmentSlotController::class, 'toggle'])->name('appointment-slots.toggle');
+        Route::post('/appointment-slots/day-type', [\App\Http\Controllers\Admin\AppointmentSlotController::class, 'updateDayType'])->name('appointment-slots.update-day-type');
+        Route::delete('/appointment-slots/{slot}', [\App\Http\Controllers\Admin\AppointmentSlotController::class, 'destroy'])->name('appointment-slots.destroy');
 
         // Account management routes
         Route::resource('accounts', AccountController::class);
@@ -183,9 +227,15 @@ Route::middleware(['auth', 'account.active'])->group(function () {
         Route::post('/verifications/{link}/reject', [\App\Http\Controllers\Admin\VerificationController::class, 'reject'])->name('verifications.reject');
         Route::get('/verifications-history', [\App\Http\Controllers\Admin\VerificationController::class, 'history'])->name('verifications.history');
 
-        Route::get('/reports', function () {
-            return redirect()->route('admin.dashboard')->with('info', 'Reports coming soon');
-        })->name('reports.index');
+        // Reports Routes
+        Route::get('/reports', [\App\Http\Controllers\Admin\ReportController::class, 'index'])->name('reports.index');
+        Route::get('/reports/appointments-data', [\App\Http\Controllers\Admin\ReportController::class, 'appointmentsData'])->name('reports.appointments-data');
+        Route::get('/reports/patients-data', [\App\Http\Controllers\Admin\ReportController::class, 'patientsData'])->name('reports.patients-data');
+        Route::get('/reports/vaccinations-data', [\App\Http\Controllers\Admin\ReportController::class, 'vaccinationsData'])->name('reports.vaccinations-data');
+        Route::get('/reports/inventory-data', [\App\Http\Controllers\Admin\ReportController::class, 'inventoryData'])->name('reports.inventory-data');
+        Route::get('/reports/visits-data', [\App\Http\Controllers\Admin\ReportController::class, 'visitsData'])->name('reports.visits-data');
+        Route::get('/reports/common-complaints', [\App\Http\Controllers\Admin\ReportController::class, 'commonComplaintsData'])->name('reports.common-complaints');
+        Route::get('/reports/common-diagnoses', [\App\Http\Controllers\Admin\ReportController::class, 'commonDiagnosesData'])->name('reports.common-diagnoses');
 
         // Data Export Routes
         Route::get('/exports', [\App\Http\Controllers\Admin\ExportController::class, 'index'])->name('exports.index');
@@ -196,9 +246,17 @@ Route::middleware(['auth', 'account.active'])->group(function () {
         Route::post('/exports/accounts', [\App\Http\Controllers\Admin\ExportController::class, 'exportAccounts'])->name('exports.accounts');
         Route::post('/exports/audit-logs', [\App\Http\Controllers\Admin\ExportController::class, 'exportAuditLogs'])->name('exports.audit-logs');
 
-        Route::get('/audit-logs', function () {
-            return redirect()->route('admin.dashboard')->with('info', 'Audit logs coming soon');
-        })->name('audit-logs.index');
+        // Audit Logs Routes
+        Route::get('/audit-logs', [\App\Http\Controllers\Admin\AuditLogController::class, 'index'])->name('audit-logs.index');
+        Route::get('/audit-logs/{auditLog}', [\App\Http\Controllers\Admin\AuditLogController::class, 'show'])->name('audit-logs.show');
+
+        // Notification Routes
+        Route::get('/notifications', [\App\Http\Controllers\Admin\NotificationController::class, 'index'])->name('notifications.index');
+        Route::post('/notifications/{notification}/mark-read', [\App\Http\Controllers\Admin\NotificationController::class, 'markAsRead'])->name('notifications.mark-read');
+        Route::post('/notifications/{notification}/mark-unread', [\App\Http\Controllers\Admin\NotificationController::class, 'markAsUnread'])->name('notifications.mark-unread');
+        Route::post('/notifications/mark-all-read', [\App\Http\Controllers\Admin\NotificationController::class, 'markAllAsRead'])->name('notifications.mark-all-read');
+        Route::delete('/notifications/{notification}', [\App\Http\Controllers\Admin\NotificationController::class, 'destroy'])->name('notifications.destroy');
+        Route::get('/notifications/unread-count', [\App\Http\Controllers\Admin\NotificationController::class, 'getUnreadCount'])->name('notifications.unread-count');
 
         Route::get('/search', function () {
             return redirect()->route('admin.dashboard')->with('info', 'Search coming soon');
@@ -221,11 +279,21 @@ Route::middleware(['auth', 'account.active'])->group(function () {
         // NFC Tag Linking (Flow 1)
         Route::get('/children/link-search', [\App\Http\Controllers\Parent\ChildController::class, 'linkSearch'])->name('children.link-search');
         Route::post('/children/search-by-tag', [\App\Http\Controllers\Parent\ChildController::class, 'searchByTag'])->name('children.search-by-tag');
-        Route::get('/children/search-by-tag', function() { return redirect()->route('parent.children.link-search'); });
+        Route::get('/children/search-by-tag', function () {
+            return redirect()->route('parent.children.link-search');
+        });
         Route::get('/children/{patient}/request-link-otp', [\App\Http\Controllers\Parent\ChildController::class, 'requestLinkOtp'])->name('children.request-link-otp');
         Route::post('/children/{patient}/request-link-otp', [\App\Http\Controllers\Parent\ChildController::class, 'requestLinkOtp'])->name('children.request-link-otp.submit');
         Route::get('/children/{patient}/verify-otp', [\App\Http\Controllers\Parent\ChildController::class, 'showVerifyOtp'])->name('children.verify-otp');
         Route::post('/children/{patient}/verify-otp', [\App\Http\Controllers\Parent\ChildController::class, 'verifyOtp'])->name('children.verify-otp.submit');
+
+        // Notification Routes
+        Route::get('/notifications', [\App\Http\Controllers\Parent\NotificationController::class, 'index'])->name('notifications.index');
+        Route::post('/notifications/{notification}/mark-read', [\App\Http\Controllers\Parent\NotificationController::class, 'markAsRead'])->name('notifications.mark-read');
+        Route::post('/notifications/{notification}/mark-unread', [\App\Http\Controllers\Parent\NotificationController::class, 'markAsUnread'])->name('notifications.mark-unread');
+        Route::post('/notifications/mark-all-read', [\App\Http\Controllers\Parent\NotificationController::class, 'markAllAsRead'])->name('notifications.mark-all-read');
+        Route::delete('/notifications/{notification}', [\App\Http\Controllers\Parent\NotificationController::class, 'destroy'])->name('notifications.destroy');
+        Route::get('/notifications/unread-count', [\App\Http\Controllers\Parent\NotificationController::class, 'getUnreadCount'])->name('notifications.unread-count');
 
         // Appointment Routes
         Route::get('/appointments', [\App\Http\Controllers\Parent\AppointmentController::class, 'index'])->name('appointments.index');
@@ -235,4 +303,9 @@ Route::middleware(['auth', 'account.active'])->group(function () {
         Route::post('/appointments/{appointment}/cancel', [\App\Http\Controllers\Parent\AppointmentController::class, 'cancel'])->name('appointments.cancel');
         Route::get('/appointments/unavailable-dates/api', [\App\Http\Controllers\Parent\AppointmentController::class, 'getUnavailableDates'])->name('appointments.unavailable-dates');
     });
+
+    // Profile Settings (Available to all authenticated users)
+    Route::get('/profile', [\App\Http\Controllers\ProfileController::class, 'edit'])->name('profile.edit');
+    Route::patch('/profile', [\App\Http\Controllers\ProfileController::class, 'update'])->name('profile.update');
+    Route::patch('/profile/password', [\App\Http\Controllers\ProfileController::class, 'updatePassword'])->name('profile.password');
 });
